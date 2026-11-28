@@ -230,8 +230,14 @@ jobs:
       - uses: actions/checkout@v5
       - name: The job's tools
         run: tools/ci/job_tools.sh
+      # Nimbus' cache, written by this job where Nimbus lets it: until Nimbus
+      # 0.26 (nimbus#304) only a push to main may write it, so a scheduled
+      # run is refused and builds anyway, reading the cache (it still checks
+      # main), with a warning rather than a failed night.
       - name: Nimbus' cache, written by this job
-        run: for i in 1 2 3 4 5 6 7 8 9; do /opt/nimbus/bin/nimbus job cache-write && exit 0; sleep 10; done; exit 1
+        run: |
+          for i in 1 2 3 4 5 6 7 8 9; do /opt/nimbus/bin/nimbus job cache-write && exit 0; sleep 10; done
+          echo "::warning::Nimbus refused this run the cache's write: the build reads it alone"
       - name: Bazel's settings
         run: tools/ci/ci_bazel.sh setup
       - name: The merged tree's Apple apps, built into the cache
