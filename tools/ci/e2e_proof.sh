@@ -42,6 +42,26 @@ r = max((x for x in json.load(sys.stdin)["runtimes"] if x["platform"] == "iOS" a
         key=lambda x: len(x.get("supportedDeviceTypes", [])))
 print(r["identifier"], next(d["identifier"] for d in r["supportedDeviceTypes"] if d["productFamily"] == "iPhone"))')" || exit
 echo "e2e_proof: two $device on $runtime"
+# CoreSimulator settled first: just after a fresh VM starts it unmounts and
+# remounts the iOS runtime's volume for a minute or two, and a simulator
+# booted then is shut down ("a path is on an unmounting volume"; 0.3.1's
+# proof on Nimbus lost a boot to it). A throwaway iPhone is booted until one
+# stays up 10 s, CoreSimulator restarted between tries, six at most; a
+# failure is said and the proof goes on (overcast#29's sim-settle; Nimbus
+# settles its VMs before handing them out from its #351).
+step "waiting for CoreSimulator to settle"
+settled=""
+for try in 1 2 3 4 5 6; do
+    udid="$(limit 180 xcrun simctl create p2prc-settle "$device" "$runtime")" || break
+    limit 120 xcrun simctl boot "$udid" > /dev/null 2>&1 && limit 300 xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1 && sleep 10
+    limit 60 xcrun simctl list devices 2> /dev/null | grep -q "$udid) (Booted)" && settled=$try
+    limit 60 xcrun simctl shutdown "$udid" > /dev/null 2>&1
+    limit 60 xcrun simctl delete "$udid" > /dev/null 2>&1
+    [ -z "$settled" ] || break
+    killall -9 com.apple.CoreSimulator.CoreSimulatorService 2> /dev/null
+    sleep 15
+done
+[ -n "$settled" ] && step "CoreSimulator settled (try $settled)" || echo "::warning::CoreSimulator didn't settle; the proof goes on"
 step "making the simulators"
 a="$(limit 180 xcrun simctl create p2prc-e2e-a "$device" "$runtime")" || exit
 b="$(limit 180 xcrun simctl create p2prc-e2e-b "$device" "$runtime")" || exit
