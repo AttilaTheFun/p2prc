@@ -46,9 +46,15 @@ step "leased $id"
 (while sleep 600; do "$nimbus" job renew "$id" --minutes=60 > /dev/null || true; done) &
 renewer=$!
 
+# On a runner with egress (p2prc's), NIMBUS_HOST is nimbus.internal, which
+# only the job's proxy knows: the lease's NIMBUS_SSH_PROXY_COMMAND (`nimbus
+# job connect %h:%p`) is the hop, set only then (Nimbus' docs/new-app.md;
+# 0.3.1's first proof on Nimbus failed resolving nimbus.internal without it).
+proxy=()
+[ -z "${NIMBUS_SSH_PROXY_COMMAND:-}" ] || proxy=(-o "ProxyCommand=$NIMBUS_SSH_PROXY_COMMAND")
 vm() {
     ssh -p "$NIMBUS_SSH_PORT" -i "$work/key" -o IdentitiesOnly=yes -o BatchMode=yes -o ServerAliveInterval=30 \
-        -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$work/known_hosts" \
+        -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$work/known_hosts" ${proxy[@]+"${proxy[@]}"} \
         "$NIMBUS_SSH_USER@$NIMBUS_HOST" "$@"
 }
 for _ in $(seq 60); do vm true 2> /dev/null && break; sleep 5; done
