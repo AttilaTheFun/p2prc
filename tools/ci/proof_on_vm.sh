@@ -67,7 +67,10 @@ git -C "$ROOT" archive HEAD | vm 'rm -rf ~/w && mkdir ~/w && tar -xf - -C ~/w'
 # step that hangs (e2e_proof.sh).
 step "the proof, in the VM"
 status=0
-vm "cd ~/w && PROOF_VERSION='${PROOF_VERSION:-}' zsh -lc 'tools/ci/e2e_proof.sh ~/proof ~/e2e'" || status=$?
+# The job's commit too (GITHUB_SHA), which `convo_ci proof` writes into
+# proof.json: Reviews refuses a draft whose proof isn't of its commit
+# (shireworks#680), and the VM's ssh session has none of the job's variables.
+vm "cd ~/w && GITHUB_SHA='${GITHUB_SHA:-}' PROOF_VERSION='${PROOF_VERSION:-}' zsh -lc 'tools/ci/e2e_proof.sh ~/proof ~/e2e'" || status=$?
 
 step "copying the proof out"
 vm 'tar -cf - -C ~ proof e2e' | tar -xf - -C "$work" || true
