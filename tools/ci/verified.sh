@@ -1,7 +1,7 @@
 #!/bin/bash
-# Whether a commit was verified: a run of the Build workflow by hand on it
-# whose builds and tests passed, on GitHub's own runners: each platform's
-# build and its tests there (verify: the web and Android together, and the
+# Whether a commit was verified: a run of the Release workflow by hand on it
+# whose builds and tests passed, on Nimbus' runners: each platform's
+# build and its tests (verify: the web and Android together, and the
 # protocol's tests; verify-apple: the iPhone and the Mac), and its proof
 # (proof: the end-to-end run on two simulators). Only `run: release` runs both the tests and the proof
 # (`run: verify` has no proof, `run: proof` no tests: the owner,
@@ -23,7 +23,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 sha="${1:?usage: verified.sh <commit>}"
 repo="${GITHUB_REPOSITORY:?}"
 for run in $(gh api "repos/$repo/actions/runs?head_sha=$sha&event=workflow_dispatch&per_page=50" \
-    --jq '.workflow_runs[] | select(.name == "Build") | .id'); do
+    --jq '.workflow_runs[] | select(.name == "Release") | .id'); do
     if gh api "repos/$repo/actions/runs/$run/jobs?per_page=100" --jq '.jobs as $jobs
         | def named(name): [$jobs[] | select(.name == name or (.name | startswith(name + " (")))];
           def passed(name): named(name) as $all | ($all | length) > 0 and ($all | all(.conclusion == "success"));
@@ -33,5 +33,5 @@ for run in $(gh api "repos/$repo/actions/runs?head_sha=$sha&event=workflow_dispa
         exit 0
     fi
 done
-echo "verified.sh: no run of the Build workflow verified $sha (its verify and proof passed)" >&2
+echo "verified.sh: no run of the Release workflow verified $sha (its verify and proof passed)" >&2
 exit 1

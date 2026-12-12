@@ -1,5 +1,5 @@
 #!/bin/bash
-# The draft release a proposal makes (the Build workflow's alpha job, run by
+# The draft release a proposal makes (the Release workflow's alpha job, run by
 # hand on main with `run: prerelease` or `run: release`; AttilaTheFun/reviews'
 # docs/CI_POLICY.md): tag v<version>, which publishing it makes (no agent
 # publishes a draft or makes a tag), on this run's commit, with the Alphas
