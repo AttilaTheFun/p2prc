@@ -1,0 +1,78 @@
+# P2PRC's post-merge job (Logan, 2026-12-12: one pre-merge, one post-merge and one release job per repository):
+# each commit on main, on Nimbus' `ci` runner, writing main's partition of Nimbus' Bazel cache, which pull requests
+# and releases read. It builds what pr.yml does, and what a release builds (the Apple Alphas' device builds, Android's
+# APK and the web client, optimized), so a release starts warm. A broken main opens an issue (one, commented on again
+# while it stays open). Nothing published. It replaces build.yml's populate, populate-nimbus, populate-apple (and its
+# nightly schedule) and populate-apple-report.
+name: main
+on:
+  push:
+    branches: [main]
+concurrency:
+  group: main
+  cancel-in-progress: false
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash --noprofile --norc -eo pipefail {0}
+# What a release builds (flags as --name=value), as release.yml's.
+env:
+  CI_NIMBUS: "1"
+  PUBLISHED_APPLE: >-
+    --config=ci_device --compilation_mode=opt
+    //applications/p2prc_ios:p2prc_ios
+    //applications/p2prc_macos:p2prc_macos
+  PUBLISHED_LINUX: >-
+    --compilation_mode=opt
+    //applications/p2prc_android:p2prc_android_apk
+jobs:
+  main:
+    runs-on: [self-hosted, ci]
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      # Nimbus' cache write (main's partition), asked with the job's OIDC token.
+      id-token: write
+      # A broken main's issue.
+      issues: write
+    steps:
+      - uses: actions/checkout@v5
+      - name: The job's tools
+        run: tools/ci/job_tools.sh
+      - name: Nimbus' cache, written by this job (main's partition)
+        run: /opt/nimbus/bin/nimbus job cache-write --wait-for-job 600
+      - name: The web client, Android and CI's tools, and what a release builds of them
+        env:
+          ISOMER_PLATFORMS: web android
+        run: |
+          tools/ci/ci_bazel.sh setup
+          tools/ci/container_build.sh all
+          tools/ci/container_build.sh package .ci/packages $PUBLISHED_LINUX
+          tools/ci/package_web.sh .ci/web.zip --compilation_mode=opt
+      - name: The iPhone and Mac apps (on Linux, rules_applecross), and the Alphas' builds
+        env:
+          ISOMER_PLATFORMS: apple
+          P2PRC_SHIREWORKS_REPOSITORY: ${{ github.repository }}
+        run: |
+          tools/ci/ci_bazel.sh setup
+          tools/ci/container_build.sh all
+          tools/ci/container_build.sh package .ci/packages --repo_env=P2PRC_SHIREWORKS_REPOSITORY $PUBLISHED_APPLE
+      - name: The protocol's tests
+        if: ${{ !cancelled() }}
+        run: tools/ci/protocol_test.sh
+      - name: Bazel stopped
+        if: always()
+        run: bazel shutdown || true
+      - name: A broken main, reported
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          . tools/ci/gh_ready.sh
+          title="main failed"
+          body="main's build failed at $GITHUB_SHA: $RUN_URL"
+          open="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number,title --jq "[.[] | select(.title == \"$title\")][0].number // empty")"
+          if [ -n "$open" ]; then gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"; fi

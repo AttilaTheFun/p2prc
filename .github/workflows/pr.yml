@@ -1,0 +1,80 @@
+# P2PRC's pre-merge job (Logan, 2026-12-12: one pre-merge, one post-merge and one release job per repository, each
+# doing every platform in one runner; "fewer bigger jobs"). One job, `pr`, the required check, for every pull
+# request:
+# - from a branch of this repository, on Nimbus' `ci` runner: the web client and Android, then the iPhone and Mac
+#   apps on Linux (rules_applecross: Xcode 27.2's SDK and its ported tools from Nimbus' files) with CI's tools, then
+#   the protocol's tests. Its Bazel cache is read and written: pull requests' own partition, which reads main's and
+#   which main and releases never read (Nimbus' ci.cacheWrite, #430).
+# - from a fork (GitHub gives it no secrets, and no Nimbus runner takes it), on GitHub's runner: the web client,
+#   Android and the protocol's tests, in Swift's image by digest; no Apple (its SDK is Nimbus' alone), no cache.
+# No proof and nothing signed (the proof runs only ahead of a release: release.yml).
+name: pr
+on:
+  pull_request:
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash --noprofile --norc -eo pipefail {0}
+jobs:
+  pr:
+    runs-on: ${{ github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON('["self-hosted", "ci"]') }}
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      # Nimbus' cache write (pull requests' partition), asked with the job's OIDC token.
+      id-token: write
+    env:
+      SWIFT_IMAGE: swift:6.4.2-noble@sha256:23d9b28ad97fb1cf1999edc3a0cb265ee915ed42299a9344e7173d5a6d2b05f4
+    steps:
+      - uses: actions/checkout@v5
+
+      # ---- On Nimbus (a branch of this repository) ----
+      - name: The job's tools
+        if: runner.environment == 'self-hosted'
+        env:
+          CI_NIMBUS: "1"
+        run: tools/ci/job_tools.sh
+      - name: Nimbus' cache, written by this job (pull requests' partition)
+        if: runner.environment == 'self-hosted'
+        run: /opt/nimbus/bin/nimbus job cache-write --wait-for-job 600
+      # One Bazel output base, two configurations in turn: the Apple platforms' (.bazelrc's apple_on_linux sets the
+      # actions' PATH and the Xcode toolchains) apart from the web's and Android's.
+      - name: The web client, Android and CI's tools
+        if: runner.environment == 'self-hosted'
+        env:
+          CI_NIMBUS: "1"
+          ISOMER_PLATFORMS: web android
+        run: |
+          tools/ci/ci_bazel.sh setup
+          tools/ci/container_build.sh pr
+      - name: The iPhone and Mac apps (on Linux, rules_applecross)
+        if: runner.environment == 'self-hosted'
+        env:
+          CI_NIMBUS: "1"
+          ISOMER_PLATFORMS: apple
+        run: |
+          tools/ci/ci_bazel.sh setup
+          tools/ci/container_build.sh pr
+      - name: The protocol's tests
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        run: tools/ci/protocol_test.sh
+      - name: Bazel stopped
+        if: always() && runner.environment == 'self-hosted'
+        run: bazel shutdown || true
+
+      # ---- On GitHub's runner (a fork's) ----
+      - name: The web client, Android and the protocol's tests (a fork's, on GitHub's runner)
+        if: runner.environment == 'github-hosted'
+        run: |
+          sudo mkdir -p /mnt/bazel && sudo chmod 777 /mnt/bazel
+          docker run --rm -v "$PWD:/src" -v /mnt/bazel:/mnt/bazel -w /src \
+            -e ISOMER_PLATFORMS="web android" -e ISOMER_BAZEL_ROOT=/mnt/bazel "$SWIFT_IMAGE" bash -eo pipefail -c '
+              git config --global --add safe.directory /src
+              tools/ci/job_tools.sh
+              tools/ci/ci_bazel.sh setup
+              tools/ci/container_build.sh pr
+              tools/ci/protocol_test.sh'
