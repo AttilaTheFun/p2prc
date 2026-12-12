@@ -40,6 +40,8 @@ jobs:
         run: tools/ci/job_tools.sh
       - name: Nimbus' cache, written by this job (pull requests' partition)
         if: runner.environment == 'self-hosted'
+        # Until Nimbus matches a pull request's token (its merge commit) with the job: the build then reads only.
+        continue-on-error: true
         run: /opt/nimbus/bin/nimbus job cache-write --wait-for-job 600
       # One Bazel output base, two configurations in turn: the Apple platforms' (.bazelrc's apple_on_linux sets the
       # actions' PATH and the Xcode toolchains) apart from the web's and Android's.
