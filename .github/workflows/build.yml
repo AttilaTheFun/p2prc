@@ -131,8 +131,12 @@ jobs:
 
   # The web and Android in one job, one Bazel output base on the runner's
   # second disk: Swift's image on x86_64 (Android's SDK tools are x86_64).
-  container:
-    if: github.event_name == 'pull_request'
+  # A fork's pull request (GitHub gives it no secrets, and it never reaches
+  # Nimbus' runners): on GitHub's runner, with GitHub's cache.
+  container-github:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     container:
       image: swift:6.4.2-noble@sha256:23d9b28ad97fb1cf1999edc3a0cb265ee915ed42299a9344e7173d5a6d2b05f4
@@ -149,7 +153,6 @@ jobs:
       - uses: ./.github/actions/bazel_cache
         with:
           group: ubuntu
-          buildbuddy-api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
       - name: Every app and CI's tools built
         env:
           ISOMER_EXECUTION_LOGS: ${{ runner.temp }}/execution-logs
@@ -165,6 +168,61 @@ jobs:
           name: execution-logs
           path: ${{ runner.temp }}/execution-logs
           retention-days: 1
+
+  # A pull request from a branch of this repository: the same build on a
+  # Nimbus runner (`p2prc-ci`, the project's arm64 image; Android's x86_64
+  # SDK tools under Rosetta), Nimbus' Bazel cache read, never written (that
+  # is populate-nimbus's, at a push to main); no secret, no token that
+  # writes.
+  container-nimbus:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, p2prc-ci]
+    timeout-minutes: 180
+    env:
+      ISOMER_PLATFORMS: web android
+      CI_NIMBUS: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - name: The job's tools
+        run: tools/ci/job_tools.sh
+      - name: Bazel's settings
+        run: tools/ci/ci_bazel.sh setup
+      - name: Every app and CI's tools built
+        env:
+          ISOMER_EXECUTION_LOGS: ${{ runner.temp }}/execution-logs
+        run: exec tools/ci/container_build.sh pr
+      - name: The protocol's tests
+        if: ${{ !cancelled() }}
+        run: exec tools/ci/protocol_test.sh
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: execution-logs
+          path: ${{ runner.temp }}/execution-logs
+          retention-days: 1
+
+  # The required check: one check named container whichever runner built the
+  # pull request (as isomer's). It passes when exactly one of the two ran
+  # and passed, the other skipped; a failed, cancelled or missing build fails
+  # it. A few seconds on GitHub's runner, so a fork's pull request has it too.
+  container:
+    if: always() && github.event_name == 'pull_request'
+    needs: [container-github, container-nimbus]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: The pull request's build passed
+        env:
+          ON_GITHUB: ${{ needs.container-github.result }}
+          ON_NIMBUS: ${{ needs.container-nimbus.result }}
+        run: |
+          echo "container-github: $ON_GITHUB, container-nimbus: $ON_NIMBUS"
+          case "$ON_GITHUB/$ON_NIMBUS" in
+            success/skipped | skipped/success) exit 0 ;;
+            *) exit 1 ;;
+          esac
 
   # --- main: the merged tree built into the caches ------------------------
 
@@ -210,6 +268,32 @@ jobs:
           name: execution-logs
           path: ${{ runner.temp }}/execution-logs
           retention-days: 1
+
+  # The same merged tree into Nimbus' cache, for container-nimbus and
+  # verify, on a Nimbus runner (`nimbus job cache-write`, by the job's OIDC
+  # token: a push to main, a job Nimbus' ci.populate names). populate above
+  # stays on GitHub's runner until the signing jobs (alpha, release) move:
+  # they, and a fork's pull request, build from GitHub's cache.
+  populate-nimbus:
+    if: github.event_name == 'push'
+    runs-on: [self-hosted, p2prc-ci]
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ISOMER_PLATFORMS: web android
+      CI_NIMBUS: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - name: The job's tools
+        run: tools/ci/job_tools.sh
+      - name: Nimbus' cache, written by this job
+        run: for i in 1 2 3 4 5 6 7 8 9; do /opt/nimbus/bin/nimbus job cache-write && exit 0; sleep 10; done; exit 1
+      - name: Bazel's settings
+        run: tools/ci/ci_bazel.sh setup
+      - name: The merged tree, built into the cache
+        run: exec tools/ci/container_build.sh all
 
   # On a Nimbus runner, on Linux (rules_applecross), writing Nimbus' cache
   # (`nimbus job cache-write`, by the job's OIDC token: main's alone).
@@ -270,24 +354,20 @@ jobs:
 
   # --- By hand: verify (the builds and the tests, no proof) ---------------
 
+  # On a Nimbus runner (`p2prc-ci`), reading Nimbus' cache.
   verify:
     if: github.event_name == 'workflow_dispatch' && (inputs.run == 'verify' || inputs.run == 'release')
-    runs-on: ubuntu-24.04
-    container:
-      image: swift:6.4.2-noble@sha256:23d9b28ad97fb1cf1999edc3a0cb265ee915ed42299a9344e7173d5a6d2b05f4
-      volumes: ["/mnt:/mnt"]
+    runs-on: [self-hosted, p2prc-ci]
     timeout-minutes: 180
     env:
       ISOMER_PLATFORMS: web android
-      ISOMER_BAZEL_ROOT: /mnt/bazel
+      CI_NIMBUS: "1"
     steps:
       - uses: actions/checkout@v5
       - name: The job's tools
         run: tools/ci/job_tools.sh
-      - uses: ./.github/actions/bazel_cache
-        with:
-          group: ubuntu
-          buildbuddy-api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+      - name: Bazel's settings
+        run: tools/ci/ci_bazel.sh setup
       - name: Build
         run: exec tools/ci/container_build.sh
       - name: The protocol's tests
