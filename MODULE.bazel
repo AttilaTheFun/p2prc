@@ -192,9 +192,21 @@ bazel_dep(name = "rules_xcodeproj", version = "4.1.0")
 bazel_dep(name = "rules_go", version = "0.61.1")
 
 # Hermetic Go >= 1.24 for gazelle's repo tooling (rules_android's `ak` Go
-# tools request it; the host Go is not consulted).
+# tools request it; the host Go is not consulted). Each host's archive pinned
+# by its SHA-256 (go.dev's index), so rules_go never asks go.dev or
+# golang.google.cn for the index: Nimbus' runners reach neither, and
+# populate-nimbus's Android build failed on it (2026-12-12). The archives come
+# from dl.google.com/go.
 go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
-go_sdk.download(version = "1.24.12")
+go_sdk.download(
+    sdks = {
+        "darwin_amd64": ("go1.24.12.darwin-amd64.tar.gz", "4b9cc6771b56645da35a83a5424ae507f3250829b0d227e75f57b73e72da1f76"),
+        "darwin_arm64": ("go1.24.12.darwin-arm64.tar.gz", "098d0c039357c3652ec6c97d5451bc4dc24f7cf30ed902373ed9a8134aab2d29"),
+        "linux_amd64": ("go1.24.12.linux-amd64.tar.gz", "bddf8e653c82429aea7aec2520774e79925d4bb929fe20e67ecc00dd5af44c50"),
+        "linux_arm64": ("go1.24.12.linux-arm64.tar.gz", "4e02e2979e53b40f3666bba9f7e5ea0b99ea5156e0824b343fd054742c25498d"),
+    },
+    version = "1.24.12",
+)
 
 bazel_dep(name = "rules_java", version = "9.3.0")
 bazel_dep(name = "rules_kotlin", version = "2.2.2")
