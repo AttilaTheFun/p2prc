@@ -1,0 +1,234 @@
+# P2PRC's release job (Logan, 2026-12-12: one pre-merge, one post-merge and one release job per repository),
+# dispatched by hand on main, on Nimbus' `ci` runner. It proposes a draft release whose builds are signed in both
+# variants (Manager, 2026-12-12: Alpha and Production at the draft, so publishing runs no job):
+# - `kind: release`: every platform built and the protocol's tests, then the proof (two iOS simulators in a macOS
+#   VM leased from this job: tools/ci/proof_on_vm.sh), then the builds, signed, and a draft proposed for release;
+# - `kind: prerelease`: the builds, signed, and a draft prerelease (no checks, no proof).
+# The version is MAJOR.MINOR.N from the repository's releases (tools/ci/version_from_tags.sh), on the committed line
+# (tools/ci/check_version_line.sh). The builds:
+# - the iPhone's .ipa (development-signed, naming the devices it installs on) and the Mac's .zip (Developer ID,
+#   notarized, with its .dmg for Production), as Alpha and as Production;
+# - Android's .apk, as Alpha and as Production;
+# - the web client's .zip, which pages.yml deploys to p2prc.org once the release is published.
+# Each is named by build_tools' `sign` (`P2PRC-<version>-<platform>[-alpha].<ext>`) with its builds.json line, beside
+# SHA256SUMS and, for a release, proof.zip. Drafts are CI's: no agent publishes one or makes a tag, and Reviews'
+# Release refuses a draft with any asset not uploaded by this job.
+# The keys come from Nimbus' secret service by the job's OIDC token, to this job alone (CI grants on this file, job
+# `release`, ref main, event workflow_dispatch), in a tmpfs folder gone with the step. The distribution's settings are
+# identifiers, written here (as shireworks' App/BUILD.bazel names the shared ones).
+name: release
+on:
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: "release (checks, the proof, then a draft proposed for release) or prerelease (a draft prerelease)"
+        type: choice
+        options: [release, prerelease]
+        default: release
+# Never cancelled: a draft is never cut off halfway.
+concurrency:
+  group: release
+  cancel-in-progress: false
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash --noprofile --norc -eo pipefail {0}
+env:
+  CI_NIMBUS: "1"
+  KIND: ${{ inputs.kind }}
+  # What the release builds (flags as --name=value): the iPhone and iPad app (a device build, signed ad hoc with a
+  # placeholder profile by --config=ci_device, which `sign apple` signs again with the bundle id's own) and the Mac
+  # app; Android's APK; the web client (tools/ci/package_web.sh).
+  PUBLISHED_APPLE: >-
+    --config=ci_device --compilation_mode=opt
+    //applications/p2prc_ios:p2prc_ios
+    //applications/p2prc_macos:p2prc_macos
+  PUBLISHED_LINUX: >-
+    --compilation_mode=opt
+    //applications/p2prc_android:p2prc_android_apk
+  # The apps P2PRC's builds replace (builds.json's `replaces`): Convo's, on each platform.
+  REPLACES: >-
+    --map com.LoganShire.P2PRC=com.LoganShire.Convo
+    --map com.loganshire.p2prc=com.loganshire.convo
+  # The Android release key (android-p2prc-keystore and -password) and its certificate, pinned.
+  ANDROID_KEY: p2prc
+  ANDROID_PIN: "299886501ea68dedeefe8efc4f66323d821862d46b069a1c678fa84146c823d3"
+  # P2PRC's provisioning profiles (com.LoganShire.P2PRC's development profile and its Developer ID profile).
+  APPLE_PROFILES_SECRET: apple-profiles-7
+  # The distribution's settings, stamped into each Apple app as it's signed (`--add-infoplist`, `--add-groups`):
+  # identifiers, not secrets. UpdateKit's app group and Applications' bundle id, and the shared GitHub sign-in.
+  P2PRC_APP_GROUP: group.com.LoganShire.Shireworks
+  P2PRC_APPLICATIONS_BUNDLE_IDS: com.LoganShire.Shireworks
+  P2PRC_SHARED_CLIENT_ID: Ov23lirA462eCBvV8YgP
+  P2PRC_SHARED_SERVICE: com.LoganShire.github
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, ci]
+    timeout-minutes: 300
+    permissions:
+      # The draft release, and the version counted from the releases' drafts.
+      contents: write
+      # Nimbus' cache write (main's partition) and the keys, asked with the job's OIDC token.
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The draft's changes since the previous release.
+          fetch-depth: 0
+      - name: The job's tools
+        run: tools/ci/job_tools.sh
+      - name: Nimbus' cache, written by this job (main's partition)
+        run: /opt/nimbus/bin/nimbus job cache-write --wait-for-job 600
+      # The version (the same again for the same commit), and the owner's line rule: no proposal on a line that
+      # already has a published release, before anything is built.
+      - name: The version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tools/ci/version_from_tags.sh applications/p2prc_ios/Info.plist applications/p2prc_macos/Info.plist
+          version="$(awk '/<key>CFBundleShortVersionString<\/key>/ { found = 1 }
+              found && match($0, /<string>[^<]*<\/string>/) { print substr($0, RSTART + 8, RLENGTH - 17); exit }' applications/p2prc_ios/Info.plist)"
+          git checkout -- applications/p2prc_ios/Info.plist applications/p2prc_macos/Info.plist
+          tools/ci/check_version_line.sh "$version"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "version: $version"
+
+      # ---- kind: release: the checks and the proof ----
+      - name: The web client, Android and CI's tools, built, and the protocol's tests
+        if: env.KIND == 'release'
+        env:
+          ISOMER_PLATFORMS: web android
+        run: |
+          tools/ci/ci_bazel.sh setup
+          tools/ci/container_build.sh
+          tools/ci/protocol_test.sh
+      - name: The iPhone and Mac apps, built (on Linux, rules_applecross)
+        if: env.KIND == 'release'
+        env:
+          ISOMER_PLATFORMS: apple
+        run: |
+          tools/ci/ci_bazel.sh setup
+          tools/ci/container_build.sh
+      # Two clients paired and messaging through the nodes, relayed: two iOS simulators in a macOS VM this job leases
+      # (xcode_27_2, released however the step ends), the web client in Safari, the live nodes, relay only; written in
+      # Reviews' format 2 by `convo_ci proof`, of this commit and this version.
+      - name: The proof
+        if: env.KIND == 'release'
+        run: PROOF_VERSION="$VERSION" tools/ci/proof_on_vm.sh "$RUNNER_TEMP/proof" "$RUNNER_TEMP/e2e"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && env.KIND == 'release' }}
+        with:
+          name: proof
+          path: ${{ runner.temp }}/proof
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && env.KIND == 'release' }}
+        with:
+          name: e2e-out
+          path: |
+            tools/e2e/out
+            !tools/e2e/out/site
+          retention-days: 1
+
+      # ---- The builds ----
+      # The version and the commit stamped into the checkout before the builds (tools/ci/stamp_apps.sh), never
+      # committed.
+      - name: The version, stamped
+        env:
+          ISOMER_PLATFORMS: web android
+        run: |
+          tools/ci/ci_bazel.sh setup
+          tools/ci/stamp_apps.sh "$VERSION"
+      - name: The Apple apps (on Linux, rules_applecross)
+        env:
+          ISOMER_PLATFORMS: apple
+          # Where Shireworks Kit files the app's crash and bug reports: this repository.
+          P2PRC_SHIREWORKS_REPOSITORY: ${{ github.repository }}
+        run: |
+          tools/ci/ci_bazel.sh setup
+          tools/ci/container_build.sh package .ci/packages --repo_env=P2PRC_SHIREWORKS_REPOSITORY $PUBLISHED_APPLE
+          tools/ci/check_mac_icons.sh .ci/packages
+      - name: Android's and the web client
+        env:
+          ISOMER_PLATFORMS: web android
+        run: |
+          tools/ci/ci_bazel.sh setup
+          tools/ci/container_build.sh package .ci/android $PUBLISHED_LINUX
+          mkdir -p "$RUNNER_TEMP/assets"
+          tools/ci/package_web.sh "$RUNNER_TEMP/assets/P2PRC-$VERSION-web.zip" --compilation_mode=opt
+      # build_tools' `sign` and what it runs (//tools/ci_tools), and convo_ci, built in a step with no key in its
+      # environment (Bazel's server and build events see its client's environment), their paths handed on.
+      - name: The signing tools
+        run: |
+          bazel build //tools/ci_tools:all //tools/convo_ci
+          base="$(bazel info output_base)" root="$(bazel info execution_root)"
+          for tool in sign rcodesign dmg java apksigner aapt2; do
+            path="$(bazel cquery --output=files "//tools/ci_tools:$tool" | head -1)"
+            [ -n "$path" ] || { echo "::error::no $tool"; exit 1; }
+            case "$path" in external/*) path="$base/$path" ;; *) path="$root/$path" ;; esac
+            echo "BUILD_TOOLS_${tool^^}=$path" >> "$GITHUB_ENV"
+          done
+          echo "CONVO_CI=$root/$(bazel cquery --output=files //tools/convo_ci | head -1)" >> "$GITHUB_ENV"
+          bazel shutdown || true
+
+      # ---- Signed: both variants ----
+      # The keys for this step alone, by the job's OIDC token, in a tmpfs folder gone with it. The Apple apps signed
+      # twice, Alpha and Production (the Mac's notarized and stapled, Production's with its disk image), the
+      # distribution's settings stamped into each as it's signed, the team's prefix from each app's own profile
+      # (`$(AppIdentifierPrefix)`), so no team id is in the repository; the iPhone's with its development profile,
+      # naming the devices it installs on. Android's APK signed as Alpha and as Production with its release key, its
+      # certificate pinned. Each named by build_tools (`-alpha` for the Alpha) with its builds.json line.
+      - name: Signed, Alpha and Production
+        run: |
+          keys="$(/opt/nimbus/bin/nimbus job secrets-fetch apple-developer-id-p12 apple-notary-key apple-notary-key-id \
+            apple-notary-issuer apple-development-p12 "$APPLE_PROFILES_SECRET" \
+            "android-$ANDROID_KEY-keystore" "android-$ANDROID_KEY-password" | tail -1)"
+          plist="$(mktemp)" groups="$(mktemp)"
+          trap 'rm -rf "$keys" "$plist" "$groups"' EXIT
+          python3 -I -c 'import json, os, sys
+          env = os.environ
+          json.dump({"app": [env["P2PRC_APP_GROUP"]], "keychain": ["$(AppIdentifierPrefix)" + env["P2PRC_SHARED_SERVICE"]]},
+                    open(sys.argv[2], "w"))
+          json.dump({
+              "GitHubSharedClientID": env["P2PRC_SHARED_CLIENT_ID"],
+              "GitHubSharedKeychainGroup": "$(AppIdentifierPrefix)" + env["P2PRC_SHARED_SERVICE"],
+              "GitHubSharedLockGroup": env["P2PRC_APP_GROUP"],
+              "GitHubSharedKeychainService": env["P2PRC_SHARED_SERVICE"],
+              "UpdateKitAppGroup": env["P2PRC_APP_GROUP"],
+              "UpdateKitApplicationsBundleIDs": [i.strip() for i in env["P2PRC_APPLICATIONS_BUNDLE_IDS"].split(",") if i.strip()],
+          }, open(sys.argv[1], "w"))' "$plist" "$groups"
+          for variant in Alpha Production; do
+            dmg=()
+            [ "$variant" = Alpha ] || dmg=(--dmg "$BUILD_TOOLS_DMG")
+            "$BUILD_TOOLS_SIGN" apple --keys "$keys" --rcodesign "$BUILD_TOOLS_RCODESIGN" ${dmg[@]+"${dmg[@]}"} \
+              --app P2PRC --ipa-kind development --variant "$variant" \
+              --add-infoplist "$plist" --add-groups "$groups" \
+              --builds "$RUNNER_TEMP/assets/builds.json" --commit "$GITHUB_SHA" --out "$RUNNER_TEMP/assets" \
+              .ci/packages/*.ipa .ci/packages/*.zip
+            "$BUILD_TOOLS_SIGN" android --keys "$keys" --app "$ANDROID_KEY" --pin "$ANDROID_PIN" \
+              --java "$BUILD_TOOLS_JAVA" --apksigner "$BUILD_TOOLS_APKSIGNER" --aapt2 "$BUILD_TOOLS_AAPT2" \
+              --name P2PRC --variant "$variant" \
+              --out "$RUNNER_TEMP/assets" --builds "$RUNNER_TEMP/assets/builds.json" --commit "$GITHUB_SHA" \
+              .ci/android/*.apk
+          done
+
+      # ---- The draft ----
+      # A release's proof, zipped among the assets as proof.zip: the release keeps it, and Reviews compares the next
+      # release's with it.
+      - name: The proof, among the assets
+        if: env.KIND == 'release'
+        run: tools/ci/proof_zip.sh "$RUNNER_TEMP/proof" "$RUNNER_TEMP/assets/proof.zip"
+      # What each build replaces, on its builds.json line, so Shireworks' Applications offers P2PRC to whoever has
+      # Convo installed (after signing, which writes the lines).
+      - name: What the builds replace
+        run: '"$CONVO_CI" replaces --builds "$RUNNER_TEMP/assets/builds.json" $REPLACES'
+      - name: The checksums
+        run: tools/ci/checksums.sh "$RUNNER_TEMP/assets"
+      - name: The draft release, its builds attached
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tools/ci/draft_release.sh "$VERSION" "$KIND"
+          tools/ci/attach_release.sh "v$VERSION" "$RUNNER_TEMP/assets"
