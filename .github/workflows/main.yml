@@ -1,13 +1,15 @@
 # P2PRC's post-merge job (Logan, 2026-12-12: one pre-merge, one post-merge and one release job per repository):
-# each commit on main, on Nimbus' `ci` runner, writing main's partition of Nimbus' Bazel cache, which pull requests
-# and releases read. It builds what pr.yml does, and what a release builds (the Apple Alphas' device builds, Android's
-# APK and the web client, optimized), so a release starts warm. A broken main opens an issue (one, commented on again
-# while it stays open). Nothing published. It replaces build.yml's populate, populate-nimbus, populate-apple (and its
-# nightly schedule) and populate-apple-report.
+# each commit on main (or main again, by hand), on Nimbus' `ci` runner, writing main's partition of Nimbus' Bazel
+# cache, which pull requests and releases read. It builds what pr.yml does, and what a release builds (the Apple
+# Alphas' device builds, Android's APK and the web client, optimized), so a release starts warm. A broken main opens
+# an issue (one, commented on again while it stays open). Nothing published. It replaces build.yml's populate,
+# populate-nimbus, populate-apple (and its nightly schedule) and populate-apple-report.
 name: main
 on:
   push:
     branches: [main]
+  # By hand, on main: the same run, for when a push didn't start one.
+  workflow_dispatch:
 concurrency:
   group: main
   cancel-in-progress: false
@@ -28,6 +30,8 @@ env:
     //applications/p2prc_android:p2prc_android_apk
 jobs:
   main:
+    # Main's commit alone: a run by hand on another branch does nothing.
+    if: github.ref == 'refs/heads/main'
     runs-on: [self-hosted, ci]
     timeout-minutes: 180
     permissions:
