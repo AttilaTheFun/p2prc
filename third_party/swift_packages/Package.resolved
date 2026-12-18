@@ -1,5 +1,5 @@
 {
-  "originHash" : "c6b1f1e4f270ff89cd29a41fef25a2a0e7185a11ac2ec61e5a426abcaef97330",
+  "originHash" : "a7e3941d9b17a2d26fffcf7d16c525cfb05a839c48350e17cd2acacba1fb83b2",
   "pins" : [
     {
       "identity" : "agent_ui",
@@ -14,8 +14,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AttilaTheFun/build_tools.git",
       "state" : {
-        "revision" : "a35b0160eba7369dcc30af576922cfe895c41cc3",
-        "version" : "0.11.0"
+        "revision" : "fdf1739665fc8fc17e68ba4f117b0f3fb2aa7f9b",
+        "version" : "0.11.5"
       }
     },
     {
