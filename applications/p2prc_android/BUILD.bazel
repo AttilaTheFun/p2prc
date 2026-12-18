@@ -29,7 +29,6 @@ swift_library(
         "//libraries/convo_services",
         "//libraries/convo_ui",
         "@isomer//swift_ffi/swift_ffi",
-        "@isomer//android/libraries/swift_ui",
         "@isomer//android/libraries/swift_ui:isomer",
     ],
 )

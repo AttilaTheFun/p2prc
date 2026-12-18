@@ -1,5 +1,5 @@
 {
-  "originHash" : "85c5fde8bc0114a85a653d39b387e64c7cda9137b0977d17d965fb6484488624",
+  "originHash" : "c6b1f1e4f270ff89cd29a41fef25a2a0e7185a11ac2ec61e5a426abcaef97330",
   "pins" : [
     {
       "identity" : "agent_ui",
@@ -59,8 +59,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AttilaTheFun/isomer.git",
       "state" : {
-        "branch" : "v0.61.1",
-        "revision" : "846759af8537d68ffa7e139fbc7c9f21d34d2758"
+        "branch" : "v0.71.1",
+        "revision" : "a6c65dbedd721e01ab8593db837c735fcf0c0d9b"
       }
     },
     {

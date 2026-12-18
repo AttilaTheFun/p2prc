@@ -16,11 +16,11 @@ module(
 
 # --- isomer: SwiftUI compiled to wasm and Android, so the same client code
 # --- runs in the browser and on Android while the native apps are shells.
-bazel_dep(name = "isomer", version = "0.61.1")
+bazel_dep(name = "isomer", version = "0.71.1")
 
 # Android's rules and Isomer's Android macros (`@isomer_android//:defs.bzl`,
 # isomer's docs/platform_modules.md).
-bazel_dep(name = "isomer_android", version = "0.61.1")
+bazel_dep(name = "isomer_android", version = "0.71.1")
 
 # No isomer_android_maven: the Android app has AndroidX of its own (CameraX),
 # so Isomer's AndroidX flags point at this module's own set
@@ -33,7 +33,10 @@ bazel_dep(name = "isomer_android", version = "0.61.1")
 # --- What isomer needs from its consumer -------------------------------
 
 # rules_swift: isomer's patched version from the project's registry.
-bazel_dep(name = "rules_swift", version = "4.3.0.isomer.2")
+bazel_dep(name = "rules_swift", version = "4.4.0.isomer.2")
+
+# At least 1.55 for rules_swift's 4.4.0 line (isomer 0.68).
+bazel_dep(name = "bazel_features", version = "1.55.0")
 
 # --- Toolchains (tags are read from the root module) --------------------------
 
@@ -46,12 +49,15 @@ swift.toolchain(
     swift_version = "6.4.2",
 )
 swift.wasm_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.2/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
-    sha256 = "9bd7e1808fc9fb5027b89becbf2559946e19e9a365aac6876eedf834cceb68cf",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
+    sha256 = "5ba89cee4d5c6836c83ddee25e730d6ca77705659c03ba315620e90267ffaade",
 )
+# Android's frameworks (SwiftUI and the rest of Isomer's) come with every
+# Swift target built for Android (isomer 0.71's N42): no target names them.
 swift.android_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.2/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
-    sha256 = "19094e58e92669d26a4ce31e5a05f85963eeb5af9cafa35475f2a55e4d69451c",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
+    sha256 = "2f627b759bc9d324114ed83c8f0dfbe23f2f9f2698b38847244d19dd9cfe4162",
+    implicit_deps = ["@isomer//:implicit_frameworks"],
 )
 use_repo(
     swift,
@@ -131,8 +137,8 @@ register_toolchains(
 
 # The hermetic Android NDK/SDK (the extension requires root-module tags even
 # for Apple-only builds; the licenses are accepted in .bazelrc). The project
-# registry's 0.5.0.isomer.2: Linux hosts of any CPU.
-bazel_dep(name = "hermetic_android_toolchains", version = "0.5.0.isomer.2")
+# registry's 0.5.0.isomer.3: Linux hosts of any CPU.
+bazel_dep(name = "hermetic_android_toolchains", version = "0.5.0.isomer.3")
 
 android = use_extension("@hermetic_android_toolchains//:extensions.bzl", "android", dev_dependency = True)
 android.sdk(
@@ -294,7 +300,7 @@ maven.install(
     name = "p2prc_maven",
     aar_import_bzl_label = "@rules_android//rules:rules.bzl",
     artifacts = [
-        # Isomer's AndroidX (isomer_android_maven's list at 0.61.1).
+        # Isomer's AndroidX (isomer_android_maven's list at 0.71.1).
         "androidx.collection:collection:1.4.0",
         # The real ListenableFuture (androidx pulls the empty
         # 9999.0-empty-to-avoid-conflict-with-guava marker by default).

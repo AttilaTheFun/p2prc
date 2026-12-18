@@ -26,7 +26,6 @@ swift_library(
             "@isomer//wasm/libraries/swift_ui:isomer",
         ],
         "@platforms//os:android": [
-            "@isomer//android/libraries/swift_ui",
             "@isomer//android/libraries/swift_ui:isomer",
         ],
         "//conditions:default": [

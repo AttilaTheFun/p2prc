@@ -86,6 +86,9 @@ static_site(
         "@isomer//wasm/libraries/swift_ui:runtime/file_system.js",
         "@isomer//wasm/libraries/swift_ui:runtime/network.js",
         "@isomer//wasm/libraries/swift_ui:runtime/haptics.js",
+        # The device's location and shake, which boot.js imports (isomer 0.71).
+        "@isomer//wasm/libraries/swift_ui:runtime/location.js",
+        "@isomer//wasm/libraries/swift_ui:runtime/shake.js",
         "@isomer//wasm/libraries/swift_ui:runtime/fonts.js",
         "@isomer//wasm/libraries/swift_ui:runtime/session_host.js",
         "@isomer//wasm/libraries/swift_ui:runtime/session_messages.js",
