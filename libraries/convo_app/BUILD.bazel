@@ -23,7 +23,6 @@ swift_library(
     ] + select({
         "@platforms//os:wasi": ["@isomer//wasm/libraries/swift_ui"],
         "@platforms//os:android": [
-            "@isomer//android/libraries/swift_ui",
             "@isomer//android/libraries/swift_ui:isomer",
         ],
         "//conditions:default": [
