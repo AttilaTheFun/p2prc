@@ -161,7 +161,11 @@ public enum ConvoServices {
     /// premature `nil` would leave the native client permanently hostless.
     public static var host: (any ConvoHost)? {
         if let resolved = resolvedHost { return resolved }
-        resolvedHost = (dependencies[ConvoDependencyKey.host] as? Lazy<any ConvoHost>)?.value
+        // A factory (the hosts' shape since isomer 0.69, which removed swift_ffi's
+        // Lazy) or the instance itself; a factory runs on each lookup, so what it
+        // gives is kept here.
+        resolvedHost = (dependencies[ConvoDependencyKey.host] as? () -> any ConvoHost)?()
+            ?? dependencies[ConvoDependencyKey.host] as? any ConvoHost
         return resolvedHost
     }
 
@@ -198,7 +202,7 @@ public enum ConvoServices {
 @ExportedFunction(namespace: "convo")
 public func installConvoHost(host: any ConvoHost) {
     installDependencies([
-        ConvoDependencyKey.host: Lazy<any ConvoHost> { host }
+        ConvoDependencyKey.host: { host } as () -> any ConvoHost
     ])
 }
 
