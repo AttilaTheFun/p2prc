@@ -13,7 +13,7 @@ let package = Package(
     platforms: [.iOS(.v18), .macOS(.v15)],
     dependencies: [
         // Isomer, by the tag of the release MODULE.bazel asks for.
-        .package(url: "https://github.com/AttilaTheFun/isomer.git", revision: "v0.71.1"),
+        .package(url: "https://github.com/AttilaTheFun/isomer.git", revision: "v0.72.1"),
         // AgentUI (InboxUI, MessagesUI, NavigationUI over MessagesCore): the
         // chat interface.
         .package(

@@ -21,7 +21,8 @@ swift_library(
         "@swiftpkg_protocol//:ConvoNet",
         "@swiftpkg_protocol//:ConvoSession",
     ] + select({
-        "@platforms//os:wasi": ["@isomer//wasm/libraries/swift_ui"],
+        # The web's SwiftUI comes with its Swift SDK (isomer 0.72).
+        "@platforms//os:wasi": [],
         "@platforms//os:android": [
             "@isomer//android/libraries/swift_ui:isomer",
         ],

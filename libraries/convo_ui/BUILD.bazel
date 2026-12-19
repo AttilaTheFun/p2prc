@@ -22,7 +22,6 @@ swift_library(
         # SwiftUIExtensions (Platform.current) comes through IsomerBridge,
         # which re-exports it.
         "@platforms//os:wasi": [
-            "@isomer//wasm/libraries/swift_ui",
             "@isomer//wasm/libraries/swift_ui:isomer",
         ],
         "@platforms//os:android": [
