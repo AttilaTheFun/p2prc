@@ -16,11 +16,11 @@ module(
 
 # --- isomer: SwiftUI compiled to wasm and Android, so the same client code
 # --- runs in the browser and on Android while the native apps are shells.
-bazel_dep(name = "isomer", version = "0.71.1")
+bazel_dep(name = "isomer", version = "0.72.1")
 
 # Android's rules and Isomer's Android macros (`@isomer_android//:defs.bzl`,
 # isomer's docs/platform_modules.md).
-bazel_dep(name = "isomer_android", version = "0.71.1")
+bazel_dep(name = "isomer_android", version = "0.72.1")
 
 # No isomer_android_maven: the Android app has AndroidX of its own (CameraX),
 # so Isomer's AndroidX flags point at this module's own set
@@ -33,7 +33,7 @@ bazel_dep(name = "isomer_android", version = "0.71.1")
 # --- What isomer needs from its consumer -------------------------------
 
 # rules_swift: isomer's patched version from the project's registry.
-bazel_dep(name = "rules_swift", version = "4.4.0.isomer.2")
+bazel_dep(name = "rules_swift", version = "4.4.0.isomer.4")
 
 # At least 1.55 for rules_swift's 4.4.0 line (isomer 0.68).
 bazel_dep(name = "bazel_features", version = "1.55.0")
@@ -51,9 +51,11 @@ swift.toolchain(
 swift.wasm_sdk(
     url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
     sha256 = "5ba89cee4d5c6836c83ddee25e730d6ca77705659c03ba315620e90267ffaade",
+    implicit_deps = ["@isomer//:implicit_frameworks"],
 )
-# Android's frameworks (SwiftUI and the rest of Isomer's) come with every
-# Swift target built for Android (isomer 0.71's N42): no target names them.
+# Isomer's frameworks (SwiftUI and the rest) come with every Swift target
+# built for the web or Android (isomer 0.72; Android's since 0.71): no target
+# names them. The Isomer module (`import Isomer`) isn't among them.
 swift.android_sdk(
     url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
     sha256 = "2f627b759bc9d324114ed83c8f0dfbe23f2f9f2698b38847244d19dd9cfe4162",
@@ -233,21 +235,6 @@ swift_deps.from_package(
     swift = "//third_party/swift_packages:Package.swift",
 )
 
-# agent_ui's targets import SwiftUI. On Apple that is the system's; on the
-# web and Android isomer's `SwiftUI` module, reached through one label that
-# resolves per platform (and to nothing on Apple). No package needs a
-# Foundation dependency declared (since isomer 0.56): on wasm and Android
-# `import Foundation` is the Swift SDK's, Isomer's.
-swift_deps.configure_package(
-    name = "agent_ui",
-    target_deps = {
-        "InboxUI": ["@isomer//:swift_ui"],
-        "MessagesCore": ["@isomer//:swift_ui"],
-        "MessagesUI": ["@isomer//:swift_ui"],
-        "NavigationUI": ["@isomer//:swift_ui"],
-    },
-)
-
 # The protocol's ConvoFoundation imports FoundationEssentials alone on WASI,
 # for the node's Worker on swift.org's wasm SDK (no ICU). The apps' wasm
 # build is on Isomer's SDK, whose Foundation is the one to import (it is
@@ -300,7 +287,7 @@ maven.install(
     name = "p2prc_maven",
     aar_import_bzl_label = "@rules_android//rules:rules.bzl",
     artifacts = [
-        # Isomer's AndroidX (isomer_android_maven's list at 0.71.1).
+        # Isomer's AndroidX (isomer_android_maven's list at 0.72.1).
         "androidx.collection:collection:1.4.0",
         # The real ListenableFuture (androidx pulls the empty
         # 9999.0-empty-to-avoid-conflict-with-guava marker by default).
