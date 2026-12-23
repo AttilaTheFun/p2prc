@@ -44,8 +44,8 @@ committed line (`MAJOR.MINOR.0`); CI stamps each build's own
 carries its proof: two clients paired and messaging through the nodes,
 their link relayed by TURN, with the run's log and screenshots.
 
-CI is `.github/workflows/build.yml` (its header says what runs when, on
-GitHub's runners) and `pages.yml` (a published release's web client to
+CI is `.github/workflows/pr.yml`, `main.yml` and `release.yml` (each one's
+header says what it runs) and `pages.yml` (a published release's web client to
 p2prc.org). Its scripts are in `tools/ci`, its Swift tool in
 `tools/convo_ci`; signing is build_tools' `sign`, with the `release`
 environment's keys. Drafts are CI's: no agent publishes one or makes a tag.

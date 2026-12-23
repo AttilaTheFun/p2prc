@@ -7,7 +7,8 @@
 # workflow's alpha job, which attaches it to the draft release. Compiled
 # output never goes into git. As the Playground's pages.yml.
 #
-# On GitHub's own Ubuntu runner, with curl, python3, unzip and tar alone:
+# On Nimbus' `ci` runner, as isomer's and the Playground's releases deploy theirs (Logan, 2026-12-20: his own
+# repositories leave GitHub's runners), with curl, python3, unzip and tar alone:
 # the asset comes from the release's public download URL (no gh), and the
 # Pages artifact is made here, the plain tar upload-pages-artifact would
 # make, with a CNAME file naming the domain beside index.html.
@@ -42,11 +43,11 @@ concurrency:
   group: pages
 jobs:
   deploy:
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, ci]
     timeout-minutes: 30
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.again.outputs.page_url }}
     steps:
       # In the job's temporary folder.
       - name: Download the release's web client
@@ -72,21 +73,25 @@ jobs:
           echo "Deploying $asset of $TAG to p2prc.org"
       # What upload-pages-artifact makes: the site as one plain tar,
       # artifact.tar, in an artifact named github-pages, which deploy-pages
-      # takes. On a Mac (run by hand there), COPYFILE_DISABLE and
-      # --no-mac-metadata keep its extended attributes (`._` files) out.
+      # takes.
       - name: Archive the site
-        run: |
-          if tar --version 2> /dev/null | grep -q GNU; then
-            tar -cf "$RUNNER_TEMP/artifact.tar" -C "$RUNNER_TEMP/site" --exclude=.git --exclude=.github .
-          else
-            COPYFILE_DISABLE=1 tar --no-mac-metadata -cf "$RUNNER_TEMP/artifact.tar" \
-              -C "$RUNNER_TEMP/site" --exclude=.git --exclude=.github .
-          fi
+        run: tar -cf "$RUNNER_TEMP/artifact.tar" -C "$RUNNER_TEMP/site" --exclude=.git --exclude=.github .
       - uses: actions/upload-artifact@v4
         with:
           name: github-pages
           path: ${{ runner.temp }}/artifact.tar
           retention-days: 1
           if-no-files-found: error
-      - id: deployment
+      - name: The site deployed
+        id: deployment
+        # GitHub may not list the site just uploaded for a second or so, and deploy-pages asks only once: the steps
+        # below try again, as isomer's do.
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - name: A moment, for GitHub to list the uploaded site
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 30
+      - name: The site deployed, tried again
+        id: again
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4
