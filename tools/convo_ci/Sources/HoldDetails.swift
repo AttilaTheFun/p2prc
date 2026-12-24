@@ -11,6 +11,10 @@
 // on macOS 27.0.1 the unfixed app crashed at 800 points here, and at 960
 // (the window's old default) only with a contact. On 27.3 it didn't crash at
 // all, so the check means something on 27.0.1 (Xcode 27.2's machine) alone.
+//
+// The widths: the default window's, the one that crashed here, and the
+// narrowest the window goes with the details closed. One at a time, since a
+// window that another covers isn't laid out, and passes whatever it does.
 import ArgumentParser
 import Foundation
 
@@ -26,7 +30,7 @@ struct HoldDetails: ParsableCommand {
     var seconds = 60
 
     @Option(help: "A window width to try, in points; repeat it for more.")
-    var width = [960, 800]
+    var width = [1080, 800, 480]
 
     @Option(help: "The most of a core the app may use once it has settled, in percent.")
     var most = 20.0
@@ -40,30 +44,30 @@ struct HoldDetails: ParsableCommand {
 
     func run() throws {
         let bundle = URL(fileURLWithPath: app, isDirectory: true)
-        // All at once, each with data of its own: they take a minute together, not each.
-        let runs = try width.map { try Held(bundle, width: $0) }
-        defer { runs.forEach { $0.end() } }
-        // The first 10 seconds with the details open are for opening them.
-        Thread.sleep(forTimeInterval: opensAt + 10)
-        let before = runs.map { $0.processorSeconds() }
-        Thread.sleep(forTimeInterval: Double(seconds - 10))
         var failures: [String] = []
-        for (run, before) in zip(runs, before) {
+        for width in width {
+            let run = try Held(bundle, width: width)
+            defer { run.end() }
+            // The first 10 seconds with the details open are for opening them.
+            Thread.sleep(forTimeInterval: opensAt + 10)
+            let before = run.processorSeconds()
+            Thread.sleep(forTimeInterval: Double(seconds - 10))
             let result: String
             if let before, let after = run.processorSeconds(), run.process.isRunning {
                 let used = (after - before) / Double(max(seconds - 10, 1)) * 100
                 result = String(format: "up after %d s, %.1f%% of a core", seconds, used)
-                if used > most { failures.append("\(run.width) points: never settled") }
+                if used > most { failures.append("\(width) points: never settled") }
             } else {
                 result = "gone before \(seconds) s"
-                failures.append("\(run.width) points: crashed")
+                failures.append("\(width) points: crashed")
             }
             let said = run.said()
-            if !said.contains("DEBUG details open") { failures.append("\(run.width) points: the details never opened") }
+            if !said.contains("DEBUG details open") { failures.append("\(width) points: the details never opened") }
+            if !said.contains("DEBUG window visible") { failures.append("\(width) points: the window couldn't be seen, so nothing was tested") }
             let widths = said.components(separatedBy: "\n").compactMap { line in
                 line.hasPrefix("DEBUG window: ") ? String(line.dropFirst(14)) : nil
             }
-            print("convo_ci: details held at \(run.width) points: \(result); window \(widths.joined(separator: " → "))")
+            print("convo_ci: details held at \(width) points: \(result); window \(widths.joined(separator: " → "))")
         }
         guard failures.isEmpty else { throw Failure(failures.joined(separator: "; ")) }
     }
@@ -71,13 +75,11 @@ struct HoldDetails: ParsableCommand {
 
 /// One copy of the app, its details held open in a window `width` points wide.
 private final class Held {
-    let width: Int
     let process = Process()
     private let log: URL
     private let suite: String
 
     init(_ bundle: URL, width: Int) throws {
-        self.width = width
         suite = "hold-details-\(width)-\(ProcessInfo.processInfo.processIdentifier)"
         log = FileManager.default.temporaryDirectory.appendingPathComponent("\(suite).log")
         try Data().write(to: log)

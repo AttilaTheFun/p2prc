@@ -153,7 +153,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 12s, so the pane's animations can be sampled with no pointer.
         // CONVO_DEBUG_DETAILS=hold: open them at 8s and leave them open (what
         // `convo_ci hold-details` watches). CONVO_DEBUG_WIDTH=<points>: the
-        // window made that wide first.
+        // window made that wide first, and kept above the others: one that is
+        // covered isn't laid out, so nothing it does could be seen.
         let details = ProcessInfo.processInfo.environment["CONVO_DEBUG_DETAILS"] ?? ""
         let width = ProcessInfo.processInfo.environment["CONVO_DEBUG_WIDTH"].flatMap(Double.init)
         func window() -> NSWindow? { NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) } }
@@ -161,6 +162,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
                 guard let window = window() else { return print("DEBUG no window") }
                 window.setFrame(NSRect(x: 100, y: 200, width: width, height: 640), display: true)
+                window.level = .floating
+                window.orderFrontRegardless()
                 print("DEBUG window: \(Int(window.frame.width))")
             }
         }
@@ -171,7 +174,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 12) {
                 if details == "1" { client.setDetails(false) }
-                print("DEBUG window: \(Int(window()?.frame.width ?? 0))")
+                let window = window()
+                print("DEBUG window: \(Int(window?.frame.width ?? 0))")
+                if window?.occlusionState.contains(.visible) == true { print("DEBUG window visible") }
             }
         }
         // Open an existing conversation if no pairing names a new one, so a

@@ -34,7 +34,7 @@ step() { echo "e2e_proof: $(date -u +%T) $*"; }
 step "building the web client, the Mac app and convo_ci"
 limit 3600 bazel build //applications/p2prc_web:p2prc_web //applications/p2prc_macos:p2prc_macos //tools/convo_ci || { step "the build failed or took over 60 minutes"; exit 1; }
 convo_ci="$(bazel info execution_root)/$(bazel cquery --output=files //tools/convo_ci 2> /dev/null | head -1)"
-# The Mac app with a contact's details held open for a minute, before the
+# The Mac app with a contact's details held open, a minute at each of three widths, before the
 # simulators load the machine: it must stay up and settle (0.5.1 and 0.6.1
 # crashed after about 12 seconds). In the desktop's session, which an ssh
 # login isn't in. A failure fails the proof at its end, with the rest run.
@@ -42,7 +42,7 @@ step "the Mac app's details, held open"
 mac="$(mktemp -d)"
 mac_status=0
 ditto -xk "$(bazel info execution_root)/$(bazel cquery --output=files //applications/p2prc_macos:p2prc_macos 2> /dev/null | grep '\.zip$' | head -1)" "$mac" &&
-    limit 180 sudo launchctl asuser "$(id -u)" sudo -u "$(id -un)" "$convo_ci" hold-details --app "$mac/P2PRC.app" || mac_status=1
+    limit 300 sudo launchctl asuser "$(id -u)" sudo -u "$(id -un)" "$convo_ci" hold-details --app "$mac/P2PRC.app" || mac_status=1
 [ "$mac_status" -eq 0 ] || step "the Mac app's details failed"
 rm -rf "$mac"
 # Two iPhones, the run's own: the iOS runtime that supports the most device
