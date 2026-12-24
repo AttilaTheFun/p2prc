@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <!-- The web client was here until it moved to app/. An address with a query
+       or a fragment was meant for it (an invite is #c=…, a device handoff
+       #d=…), and so was a copy added to a home screen: on they go, before
+       anything else loads. The fragment is a secret between two people; it
+       stays in the browser, as fragments do. The page's own sections are the
+       only fragments that stay. -->
+  <script>
+    (() => {
+      const own = ["", "#", "#get", "#features", "#pair"];
+      const forward = () => {
+        if (!location.search && own.includes(location.hash)) return;
+        location.replace("app/" + location.search + location.hash);
+      };
+      const installed = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+      if (installed) location.replace("app/" + location.search + location.hash);
+      else forward();
+      // A link pasted into this page's own address bar only changes the fragment.
+      addEventListener("hashchange", forward);
+    })();
+  </script>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>P2PRC: private messages and calls, no account</title>
+  <meta name="description" content="End-to-end encrypted messages and calls, on an open protocol anyone can run a node for. No account, no phone number.">
+  <meta property="og:title" content="P2PRC">
+  <meta property="og:description" content="End-to-end encrypted messages and calls, on an open protocol anyone can run a node for. No account, no phone number.">
+  <meta property="og:image" content="https://p2prc.org/images/desktop.png">
+  <link rel="icon" href="images/icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="./"><img src="images/icon.png" alt="" width="28" height="28"> P2PRC</a>
+    <nav>
+      <a href="#get">Get P2PRC</a>
+      <a href="#features">Features</a>
+      <a href="#pair">Get started</a>
+      <a href="https://github.com/AttilaTheFun/p2prc">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <h1>Private messages and calls. No account.</h1>
+      <p class="lede">
+        P2PRC is an end-to-end encrypted messenger on an open protocol. There is no phone number to give and
+        nothing to sign up for: your identity is a key that you hold, and you meet people by a code or a link.
+      </p>
+      <div class="actions">
+        <a class="button primary" href="app/">Open the web client</a>
+        <a class="button" href="#get">Mac, Android and iPhone</a>
+        <a class="button" href="https://github.com/AttilaTheFun/p2prc">View on GitHub</a>
+      </div>
+      <p class="fine">Free and open source.</p>
+    </section>
+
+    <section class="showcase" aria-label="P2PRC on a computer and on a phone">
+      <picture>
+        <source srcset="images/desktop-dark.png" media="(prefers-color-scheme: dark)">
+        <img class="desktop" src="images/desktop.png" width="2360" height="1480" alt="P2PRC's web client on a computer: a conversation beside the list of conversations">
+      </picture>
+      <picture>
+        <source srcset="images/phone-dark.png" media="(prefers-color-scheme: dark)">
+        <img class="phone" src="images/phone.png" width="1170" height="2532" alt="The other side of the same conversation, on a phone">
+      </picture>
+    </section>
+
+    <section id="get" class="get">
+      <h2>Get P2PRC</h2>
+      <div class="grid">
+        <article>
+          <h3>Web</h3>
+          <p>Nothing to install. Your identity and messages are kept in that browser: clearing its data removes both.
+             The recovery phrase brings your identity back.</p>
+          <p><a href="app/">Open the web client</a></p>
+        </article>
+        <article>
+          <h3>Mac</h3>
+          <p>Signed and notarized. Needs macOS 15 or later on Apple silicon.</p>
+          <p><a data-mac href="https://github.com/AttilaTheFun/p2prc/releases">Download for Mac</a></p>
+        </article>
+        <article>
+          <h3>Android</h3>
+          <p>Not on Google Play. The APK comes with each release; Android asks you to allow the install. Needs
+             Android 9 or later on a 64-bit ARM phone.</p>
+          <p><a data-apk href="https://github.com/AttilaTheFun/p2prc/releases">Download the APK</a></p>
+        </article>
+        <article>
+          <h3>iPhone and iPad</h3>
+          <p>Not on the App Store or TestFlight. Each release has the app as an IPA, but it is signed for our own
+             registered devices only. To install it, you first sign it yourself with your own Apple account.
+             We haven't tried a tool for that, so we don't name one.</p>
+          <p>Needs iOS 18 or later, with Developer Mode turned on. With a free Apple account the app stops working after
+             7 days, until you sign and install it again. Keep your recovery phrase.</p>
+          <p>In a copy you sign, reporting bugs and crashes from the app doesn't work. Messages and calls
+             don't depend on our signature. The app has no push notifications, whoever signs it. The
+             <a href="app/">web client</a> needs none of this.</p>
+          <p><a data-ipa href="https://github.com/AttilaTheFun/p2prc/releases">Download the IPA</a> or
+             <a href="https://github.com/AttilaTheFun/p2prc#building">build it from source</a></p>
+        </article>
+      </div>
+    </section>
+
+    <section id="features" class="features">
+      <h2>What it does</h2>
+      <div class="grid">
+        <article>
+          <h3>Encrypted end to end</h3>
+          <p>Messages are encrypted with MLS, the internet standard for group messaging, and signed by whoever wrote
+             them. The nodes that carry them can't read them.</p>
+        </article>
+        <article>
+          <h3>Voice and video calls</h3>
+          <p>Calls connect your devices directly where they can, and go through a relay where they can't.</p>
+        </article>
+        <article>
+          <h3>Nobody needs to be online</h3>
+          <p>Nodes hold what you send until the other person is back. Every member keeps the history, so a
+             conversation doesn't live on a server.</p>
+        </article>
+        <article>
+          <h3>Nodes that can be checked</h3>
+          <p>A node signs a receipt for each message it takes, and other nodes witness its log. If what it signs later
+             contradicts a receipt, that proves it broke its word, and anyone can check the proof.</p>
+        </article>
+        <article>
+          <h3>Run your own node</h3>
+          <p>A node runs on Cloudflare's free plan, or anywhere Docker does.
+             <a href="https://github.com/AttilaTheFun/p2prc/tree/main/protocol/Worker">How to run one</a></p>
+        </article>
+        <article>
+          <h3>An open protocol</h3>
+          <p>The specification, the reference implementation and every app are in one public repository.
+             <a href="https://github.com/AttilaTheFun/p2prc/blob/main/protocol/Docs/convo-protocol-spec-v2.0.md">Read the specification</a></p>
+        </article>
+      </div>
+    </section>
+
+    <section id="pair" class="install">
+      <h2>Get started</h2>
+      <ol class="steps">
+        <li>
+          <h3>Create your identity</h3>
+          <p>Open P2PRC and choose Create a new identity. Write down the recovery phrase: it brings your
+             identity back if you lose the device.</p>
+        </li>
+        <li>
+          <h3>Show a pairing code</h3>
+          <p>Start a new conversation and show its code, or send its link.</p>
+        </li>
+        <li>
+          <h3>Say hello</h3>
+          <p>The other person scans the code or opens the link, and you are connected.</p>
+        </li>
+      </ol>
+    </section>
+  </main>
+
+  <footer>
+    <a href="app/">Web client</a>
+    <a href="https://github.com/AttilaTheFun/p2prc">GitHub</a>
+    <a href="https://github.com/AttilaTheFun/p2prc/releases">Releases</a>
+    <a href="https://github.com/AttilaTheFun/p2prc/blob/main/protocol/Docs/convo-protocol-spec-v2.0.md">Protocol</a>
+  </footer>
+  <script>
+    // The newest release's Mac disk image, Android APK and iPhone IPA. Without an answer, the links stay on the releases list.
+    (async () => {
+      try {
+        const answer = await fetch("https://api.github.com/repos/AttilaTheFun/p2prc/releases/latest");
+        if (!answer.ok) return;
+        const release = await answer.json();
+        const point = (links, asset) => {
+          const found = release.assets.find((a) => asset.test(a.name));
+          if (found) document.querySelectorAll(links).forEach((link) => { link.href = found.browser_download_url; });
+        };
+        point("[data-mac]", /^P2PRC-\d+\.\d+\.\d+-macos\.dmg$/);
+        point("[data-apk]", /^P2PRC-\d+\.\d+\.\d+-android\.apk$/);
+        point("[data-ipa]", /^P2PRC-\d+\.\d+\.\d+-ios\.ipa$/);
+      } catch (_) {}
+    })();
+  </script>
+</body>
+</html>

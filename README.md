@@ -18,7 +18,8 @@ anyone can run a node for, for free.
   `node-2.p2prc.org` and `node-3.p2prc.org`. A Dockerfile covers
   self-hosting.
 
-The web client is at [p2prc.org](https://p2prc.org).
+The website is [p2prc.org](https://p2prc.org), and the web client is at
+[p2prc.org/app](https://p2prc.org/app/).
 
 ## Layout
 
