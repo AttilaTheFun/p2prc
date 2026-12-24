@@ -52,18 +52,18 @@ struct HoldDetails: ParsableCommand {
             Thread.sleep(forTimeInterval: opensAt + 10)
             let before = run.processorSeconds()
             Thread.sleep(forTimeInterval: Double(seconds - 10))
+            let said = run.said()
             let result: String
             if let before, let after = run.processorSeconds(), run.process.isRunning {
                 let used = (after - before) / Double(max(seconds - 10, 1)) * 100
                 result = String(format: "up after %d s, %.1f%% of a core", seconds, used)
                 if used > most { failures.append("\(width) points: never settled") }
+                if !said.contains("DEBUG details open") { failures.append("\(width) points: the details never opened") }
+                if !said.contains("DEBUG window visible") { failures.append("\(width) points: the window couldn't be seen, so nothing was tested") }
             } else {
                 result = "gone before \(seconds) s"
                 failures.append("\(width) points: crashed")
             }
-            let said = run.said()
-            if !said.contains("DEBUG details open") { failures.append("\(width) points: the details never opened") }
-            if !said.contains("DEBUG window visible") { failures.append("\(width) points: the window couldn't be seen, so nothing was tested") }
             let widths = said.components(separatedBy: "\n").compactMap { line in
                 line.hasPrefix("DEBUG window: ") ? String(line.dropFirst(14)) : nil
             }
@@ -86,6 +86,8 @@ private final class Held {
         let output = try FileHandle(forWritingTo: log)
         guard let executable = Bundle(url: bundle)?.executableURL else { throw Failure("no app at \(bundle.path)") }
         process.executableURL = executable
+        // Not the window an earlier run left, which may be in full screen.
+        process.arguments = ["-ApplePersistenceIgnoreState", "YES"]
         // No node to reach: nothing listens on port 9.
         process.environment = ProcessInfo.processInfo.environment.merging([
             "CONVO_DEBUG_PAIRING": "1", "CONVO_DEBUG_DETAILS": "hold", "CONVO_DEBUG_WIDTH": "\(width)",
