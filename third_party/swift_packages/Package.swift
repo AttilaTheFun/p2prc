@@ -18,7 +18,7 @@ let package = Package(
         // chat interface.
         .package(
             url: "https://github.com/AttilaTheFun/agent_ui.git",
-            revision: "d8f92f52c1bf8d1011b5ec006a91fa7889520489"
+            revision: "01fbe479adb94fc9df09eb01a278e6bc121f1ab8"
         ),
         .package(
             url: "https://github.com/AttilaTheFun/communication.git",
