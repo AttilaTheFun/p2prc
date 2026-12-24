@@ -43,6 +43,8 @@ committed line (`MAJOR.MINOR.0`); CI stamps each build's own
 `MAJOR.MINOR.N` and a release is tagged `vMAJOR.MINOR.N`. Each release
 carries its proof: two clients paired and messaging through the nodes,
 their link relayed by TURN, with the run's log and screenshots.
+Before that the proof's run holds the Mac app's details open for a minute
+(`convo_ci hold-details`): it must stay up and settle.
 
 CI is `.github/workflows/pr.yml`, `main.yml` and `release.yml` (each one's
 header says what it runs) and `pages.yml` (a published release's web client to

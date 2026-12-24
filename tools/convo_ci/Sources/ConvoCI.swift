@@ -4,6 +4,7 @@
 //   convo_ci proof --pictures <dir> --out <dir> --version <v> [--tests-log <file>]
 //   convo_ci team --profiles <file>…     the team, from its signing profiles
 //   convo_ci verify-alphas …             a draft's Alphas checked before they're promoted
+//   convo_ci hold-details --app <app>    the Mac app's details held open: no loop, no crash (HoldDetails.swift)
 //
 // The version is tools/ci/version_from_tags.sh's (it picks it from the
 // releases; tools/ci/stamp_apps.sh runs both); stamp-version writes it into
@@ -19,7 +20,7 @@ struct ConvoCI: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "convo_ci",
         abstract: "CI's own steps for Convo.",
-        subcommands: [StampVersion.self, Proof.self, Team.self, VerifyAlphas.self, Replaces.self])
+        subcommands: [StampVersion.self, Proof.self, Team.self, VerifyAlphas.self, Replaces.self, HoldDetails.self])
 }
 
 struct Failure: Error, CustomStringConvertible {
