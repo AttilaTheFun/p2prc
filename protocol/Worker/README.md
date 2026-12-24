@@ -65,8 +65,14 @@ answers), each the other two's witness. Each is its own Worker:
 npx wrangler deploy --name node-1 --domain node-1.p2prc.org \
   --var WITNESSES:https://node-2.p2prc.org,https://node-3.p2prc.org \
   --var SEEDS:https://node-2.p2prc.org,https://node-3.p2prc.org \
-  --var NODE_ID:node-1 --var PUBLIC_URL:https://node-1.p2prc.org
+  --var NODE_ID:node-1 --var PUBLIC_URL:https://node-1.p2prc.org \
+  --var SITE:https://p2prc.org
 ```
+
+`SITE` is the web client's address. The apps put it in front of the invites
+they make, so a node without it gives them links that only the apps can
+read. A deploy replaces the variables set in Cloudflare's dashboard with
+the ones given here, so a variable set there has to be added here as well.
 
 Measured on Cloudflare (2026-11-23): a group homed on the three paired,
 messaged, attested and committed, each node's checkpoint cosigned by the
