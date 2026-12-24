@@ -593,6 +593,10 @@
       // module quietly runs old client logic against new HTML. Bust it there;
       // the published site relies on normal HTTP caching.
       wasmURL: "./app.wasm" + (location.hostname === "localhost" ? "?t=" + Date.now() : ""),
+      // The app's name on this origin: its files and UserDefaults are kept
+      // under it, not under app.wasm's address. Changing it would start
+      // both empty.
+      bundleIdentifier: "com.LoganShire.P2PRC",
       rendererName: new URLSearchParams(location.search).get("renderer") || "dom",
       dependencies: { host: Dependencies.convoHost(() => host) },
     }).then((result) => {

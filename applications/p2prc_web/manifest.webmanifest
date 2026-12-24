@@ -1,6 +1,7 @@
 {
   "name": "P2PRC",
   "short_name": "P2PRC",
+  "id": "/assets/",
   "start_url": "../",
   "scope": "../",
   "display": "standalone",
