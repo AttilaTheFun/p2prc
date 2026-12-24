@@ -1314,10 +1314,16 @@ public final class Client {
     private var inviteGeneration = 0
     private var pairingContactID: String?
 
+    /// The web client an app's links open when its node names no site.
+    private static let defaultSite = "https://p2prc.org/"
+
+    /// What an invite's or a handoff's fragment goes after: this page on the
+    /// web; in the apps, the site their node names, or P2PRC's own. Never
+    /// empty: a bare fragment is no link outside the app.
     private var linkBase: String {
         if !pageBase.isEmpty { return pageBase }
-        if let site = servers.healthy.first?.site { return site.hasSuffix("/") ? site : site + "/" }
-        return ""
+        guard let site = servers.healthy.first?.site, !site.isEmpty else { return Self.defaultSite }
+        return site.hasSuffix("/") ? site : site + "/"
     }
 
     /// How many times an invite has waited three seconds for a node.
