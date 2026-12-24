@@ -151,9 +151,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // CONVO_DEBUG_DETAILS=1: open the details at 8s and close them at
         // 12s, so the pane's animations can be sampled with no pointer.
-        if ProcessInfo.processInfo.environment["CONVO_DEBUG_DETAILS"] == "1" {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 8) { client.setDetails(true) }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 12) { client.setDetails(false) }
+        // CONVO_DEBUG_DETAILS=hold: open them at 8s and leave them open (what
+        // `convo_ci hold-details` watches). CONVO_DEBUG_WIDTH=<points>: the
+        // window made that wide first, on every Space and above the others:
+        // one that can't be seen isn't laid out, so it would prove nothing.
+        let details = ProcessInfo.processInfo.environment["CONVO_DEBUG_DETAILS"] ?? ""
+        let width = ProcessInfo.processInfo.environment["CONVO_DEBUG_WIDTH"].flatMap(Double.init)
+        func window() -> NSWindow? { NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) } }
+        if let width {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+                guard let window = window() else { return print("DEBUG no window") }
+                window.setFrame(NSRect(x: 100, y: 200, width: width, height: 640), display: true)
+                window.level = .floating
+                window.collectionBehavior.insert(.canJoinAllSpaces)
+                window.orderFrontRegardless()
+                print("DEBUG window: \(Int(window.frame.width))")
+            }
+        }
+        if details == "1" || details == "hold" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
+                client.setDetails(true)
+                print("DEBUG details open")
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 12) {
+                if details == "1" { client.setDetails(false) }
+                let window = window()
+                print("DEBUG window: \(Int(window?.frame.width ?? 0))")
+                if window?.occlusionState.contains(.visible) == true { print("DEBUG window visible") }
+            }
         }
         // Open an existing conversation if no pairing names a new one, so a
         // screenshot of the chat page needs no taps. (Fall back to opening
