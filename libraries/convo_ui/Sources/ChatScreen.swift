@@ -126,6 +126,12 @@ public struct ChatScreen: View {
             .inboxToolbar(showsCompose: compact, openSettings: { settingsVisible = true }, compose: compose)
         } detail: {
             detailPane
+                // Its minimum, said: on a Mac the details open in the same
+                // window, and with none the sidebar, a conversation and the
+                // details didn't fit under about 1,000 points. AppKit laid
+                // them out again and again, a core at full, until it raised.
+                // Said, the window widens to fit (to 1,080 points).
+                .navigationSplitViewColumnWidth(min: 240, ideal: 500)
                 .toolbar {
                     // Compose at the leading end of the content's bar, beside
                     // the sidebar, where Messages keeps it. A phone has it on

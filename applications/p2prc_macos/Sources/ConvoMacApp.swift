@@ -31,7 +31,9 @@ struct ConvoMacApp: App {
                 // p2prc:// (Applications' Open, an invite or handoff link).
                 .onOpenURL { Client.shared.open(url: $0.absoluteString) }
         }
-        .defaultSize(width: 960, height: 640)
+        // Room for the details beside the conversation: narrower, the window
+        // widens to this as they open (ChatScreen's detail column).
+        .defaultSize(width: 1080, height: 640)
         // Help › Report a Bug… (⌥⌘B): an issue in P2PRC's repository.
         .commands { ShakeKitCommands() }
         // Settings…, in the application menu, as every Mac app has it.
