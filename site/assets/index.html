@@ -1,0 +1,7 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>P2PRC</title>
+<!-- Until the client moved to app/, its web manifest named this folder as the
+     start address, so a copy added to a home screen may open it. -->
+<script>location.replace("../app/" + location.search + location.hash);</script>
+<a href="../app/">Open P2PRC</a>
