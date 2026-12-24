@@ -90,9 +90,16 @@
         </article>
         <article>
           <h3>iPhone and iPad</h3>
-          <p>Not on the App Store or TestFlight yet. For now, use the web client, or build the app from source with
-             your own Apple team. Needs iOS 18 or later.</p>
-          <p><a href="https://github.com/AttilaTheFun/p2prc#building">How to build it</a></p>
+          <p>Not on the App Store or TestFlight. Each release has the app as an IPA, but it is signed for our own
+             registered devices only. To install it, you first sign it yourself with your own Apple account.
+             We haven't tried a tool for that, so we don't name one.</p>
+          <p>Needs iOS 18 or later, with Developer Mode turned on. With a free Apple account the app stops working after
+             7 days, until you sign and install it again. Keep your recovery phrase.</p>
+          <p>In a copy you sign, reporting bugs and crashes from the app doesn't work. Messages and calls
+             don't depend on our signature. The app has no push notifications, whoever signs it. The
+             <a href="app/">web client</a> needs none of this.</p>
+          <p><a data-ipa href="https://github.com/AttilaTheFun/p2prc/releases">Download the IPA</a> or
+             <a href="https://github.com/AttilaTheFun/p2prc#building">build it from source</a></p>
         </article>
       </div>
     </section>
@@ -159,7 +166,7 @@
     <a href="https://github.com/AttilaTheFun/p2prc/blob/main/protocol/Docs/convo-protocol-spec-v2.0.md">Protocol</a>
   </footer>
   <script>
-    // The newest release's Mac disk image and Android APK. Without an answer, the links stay on the releases list.
+    // The newest release's Mac disk image, Android APK and iPhone IPA. Without an answer, the links stay on the releases list.
     (async () => {
       try {
         const answer = await fetch("https://api.github.com/repos/AttilaTheFun/p2prc/releases/latest");
@@ -171,6 +178,7 @@
         };
         point("[data-mac]", /^P2PRC-\d+\.\d+\.\d+-macos\.dmg$/);
         point("[data-apk]", /^P2PRC-\d+\.\d+\.\d+-android\.apk$/);
+        point("[data-ipa]", /^P2PRC-\d+\.\d+\.\d+-ios\.ipa$/);
       } catch (_) {}
     })();
   </script>
