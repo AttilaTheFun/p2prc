@@ -96,10 +96,18 @@ public final class Conversation: Identifiable {
     public internal(set) var archived: [Client.Message] = []
     var reconnecting = false
     var offering = false
-    /// The last offer and answer acted on. Each is left at every node, so
-    /// the same one is taken several times over.
-    var takenOffer = ""
-    var takenAnswer = ""
+    /// The offers and answers acted on lately, the newest last. Each is left
+    /// at every node, so the same one is taken several times over, and a slow
+    /// node's copy can come after a newer one.
+    private var taken: [String] = []
+
+    /// Whether this offer or answer is new here; it's remembered from now on.
+    func takesFirst(_ sdp: String) -> Bool {
+        guard !taken.contains(sdp) else { return false }
+        taken.append(sdp)
+        if taken.count > 32 { taken.removeFirst() }
+        return true
+    }
     /// Hashes already acked to each node, so a re-fetch does not re-ack.
     var acked: Set<String> = []
     /// Attachments opened and handed to the host: message hash → URL.
@@ -2053,8 +2061,7 @@ public final class Client {
             // second copy threw away the first's. Its answer could still go
             // out, and first: the other side then took that one, and the link
             // never came up until the next offer, with the same odds.
-            guard !convo.connected, sdp != convo.takenOffer else { return }
-            convo.takenOffer = sdp
+            guard !convo.connected, convo.takesFirst(sdp) else { return }
             withICE { [weak self] in
                 guard let self else { return }
                 ConvoServices.request({ [weak self] ok, answer in
@@ -2063,8 +2070,7 @@ public final class Client {
                 }, { host.acceptOffer(requestID: $0, peer: convo.transportID, blob: sdp) })
             }
         case .answer(let sdp):
-            guard !convo.connected, sdp != convo.takenAnswer else { return }
-            convo.takenAnswer = sdp
+            guard !convo.connected, convo.takesFirst(sdp) else { return }
             host.acceptAnswer(requestID: 0, peer: convo.transportID, blob: sdp)
         case .candidate:
             break   // descriptions travel gathered
