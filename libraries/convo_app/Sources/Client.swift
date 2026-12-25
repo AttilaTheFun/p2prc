@@ -2046,9 +2046,10 @@ public final class Client {
     //   nothing.
     // - When an attempt is given up: 15 seconds after its offer was left at
     //   the nodes, or after their offer was taken; 10 seconds into making an
-    //   offer that doesn't get made; at once when its connection fails. The
-    //   side that offered then offers again; a side that answered does only
-    //   if it's the lower identity.
+    //   offer that doesn't get made; at once when the connection offered
+    //   fails. The side that offered then offers again; a side that answered
+    //   does only if it's the lower identity. What the connection before it
+    //   still reports doesn't end an attempt.
     // - Which offer wins when both offer: the lower identity's. It ignores
     //   the other's while its own is out; the higher one drops its own and
     //   answers. A newer offer of theirs replaces the one being answered.
@@ -2211,11 +2212,16 @@ public final class Client {
                 // that offers — seeing it up — never offered again.
                 guard let host else { return }
                 ConvoServices.request({ [weak self] _, _ in
-                    guard let self, convo.linkState == "disconnected" else { return }
+                    // Not if it was counted as down meanwhile: this would
+                    // end the attempt to connect again.
+                    guard let self, convo.connected, convo.linkState == "disconnected" else { return }
                     self.linkDown(convo, transportID: transportID)
                 }, { host.delay(requestID: $0, ms: Self.disconnectGraceMS) })
-            case "closed" where !convo.connected && convo.attempt != .none:
-                break   // the connection this attempt replaced
+            case "failed" where !convo.connected && (convo.attempt == .offering || convo.attempt == .answering),
+                 "closed" where !convo.connected && convo.attempt != .none:
+                // The connection this attempt replaces. (An answer whose own
+                // connection fails is given up by the side that offered.)
+                break
             case "failed", "closed":
                 linkDown(convo, transportID: transportID)
             default:
