@@ -51,4 +51,5 @@ CI is `.github/workflows/pr.yml`, `main.yml` and `release.yml` (each one's
 header says what it runs) and `pages.yml` (a published release's web client to
 p2prc.org). Its scripts are in `tools/ci`, its Swift tool in
 `tools/convo_ci`; signing is build_tools' `sign`, with the `release`
-environment's keys. Drafts are CI's: no agent publishes one or makes a tag.
+environment's keys. One build a platform, signed once: an Alpha while its
+release isn't published, Production once it is, so publishing changes no file. Drafts are CI's: no agent publishes one or makes a tag.
