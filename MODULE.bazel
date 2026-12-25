@@ -16,11 +16,30 @@ module(
 
 # --- isomer: SwiftUI compiled to wasm and Android, so the same client code
 # --- runs in the browser and on Android while the native apps are shells.
-bazel_dep(name = "isomer", version = "0.72.1")
+bazel_dep(name = "isomer", version = "0.78.1")
+
+# TRIAL: isomer's branch toolbar-menu.
+archive_override(
+    module_name = "isomer",
+    strip_prefix = "isomer-e61fb7f77a237a8bae4fed7d304af63717436f78",
+    urls = ["https://github.com/AttilaTheFun/isomer/archive/e61fb7f77a237a8bae4fed7d304af63717436f78.tar.gz"],
+)
+
+archive_override(
+    module_name = "isomer_android",
+    strip_prefix = "isomer-e61fb7f77a237a8bae4fed7d304af63717436f78/android/module",
+    urls = ["https://github.com/AttilaTheFun/isomer/archive/e61fb7f77a237a8bae4fed7d304af63717436f78.tar.gz"],
+)
+
+archive_override(
+    module_name = "isomer_frameworks",
+    strip_prefix = "isomer-e61fb7f77a237a8bae4fed7d304af63717436f78/frameworks/module",
+    urls = ["https://github.com/AttilaTheFun/isomer/archive/e61fb7f77a237a8bae4fed7d304af63717436f78.tar.gz"],
+)
 
 # Android's rules and Isomer's Android macros (`@isomer_android//:defs.bzl`,
 # isomer's docs/platform_modules.md).
-bazel_dep(name = "isomer_android", version = "0.72.1")
+bazel_dep(name = "isomer_android", version = "0.78.1")
 
 # No isomer_android_maven: the Android app has AndroidX of its own (CameraX),
 # so Isomer's AndroidX flags point at this module's own set
@@ -33,7 +52,7 @@ bazel_dep(name = "isomer_android", version = "0.72.1")
 # --- What isomer needs from its consumer -------------------------------
 
 # rules_swift: isomer's patched version from the project's registry.
-bazel_dep(name = "rules_swift", version = "4.4.0.isomer.4")
+bazel_dep(name = "rules_swift", version = "4.4.0.isomer.5")
 
 # At least 1.55 for rules_swift's 4.4.0 line (isomer 0.68).
 bazel_dep(name = "bazel_features", version = "1.55.0")
@@ -49,16 +68,16 @@ swift.toolchain(
     swift_version = "6.4.2",
 )
 swift.wasm_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
-    sha256 = "5ba89cee4d5c6836c83ddee25e730d6ca77705659c03ba315620e90267ffaade",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.11/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
+    sha256 = "fefd72a074d43d5399e726882760ea457e07a59895737b2b8c20871b1b5009da",
     implicit_deps = ["@isomer//:implicit_frameworks"],
 )
 # Isomer's frameworks (SwiftUI and the rest) come with every Swift target
 # built for the web or Android (isomer 0.72; Android's since 0.71): no target
 # names them. The Isomer module (`import Isomer`) isn't among them.
 swift.android_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
-    sha256 = "2f627b759bc9d324114ed83c8f0dfbe23f2f9f2698b38847244d19dd9cfe4162",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.11/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
+    sha256 = "5d6ca80c503fe96e75c284ef3b0481fe1511a4793af1467afd0a40fe5ac3c304",
     implicit_deps = ["@isomer//:implicit_frameworks"],
 )
 use_repo(
