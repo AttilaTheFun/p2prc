@@ -38,6 +38,21 @@ import Testing
         side.doubt(true)
         #expect(side.receivedOffer("a slow node's copy") == [])
         #expect(side.isUp)
+        side.doubt(false)   // it came back: the offer was old
+        side.down()
+        #expect(side.start() == (isLower ? [.makeOffer(attempt: side.attempt)] : []))
+    }
+
+    @Test func anOfferThatCameInDoubtIsAnsweredOnceTheLinkIsGone() {
+        var side = Reconnect(isLower: false)
+        side.up()
+        side.doubt(true)
+        #expect(side.receivedOffer("new") == [])
+        side.down()
+        #expect(side.start() == [.wait(attempt: side.attempt, ms: Reconnect.attemptMS), .makeAnswer(attempt: side.attempt, offer: "new")])
+        #expect(side.receivedOffer("new") == [])   // another node's copy
+        side.down()
+        #expect(side.start() == [])
     }
 
     @Test func aLinkThatComesBackIsNotInDoubt() {

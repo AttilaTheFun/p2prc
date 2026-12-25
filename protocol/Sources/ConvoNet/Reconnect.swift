@@ -9,8 +9,9 @@
 /// - When the link may be gone (the connection reports "disconnected"): the
 ///   nodes are asked at once. "Restarted", which each side leaves there when
 ///   its app starts, settles it: the link is gone. An offer doesn't: it can be
-///   a slow node's copy from before the link was up. Without a new "restarted",
-///   the link has its time to come back.
+///   a slow node's copy from before the link was up. It's kept, since a node
+///   gives it out once, and answered if the link turns out to be gone. Without
+///   a new "restarted", the link has its time to come back.
 /// - One attempt at a time: an offer made and waiting for its answer, or an
 ///   offer of theirs being answered. Asking during one changes nothing.
 /// - When an attempt is given up: 15 seconds after its offer was left at the
@@ -86,6 +87,8 @@ public struct Reconnect: Sendable {
     /// Offers made since the link was last up.
     private var offers = 0
     private var taken: [String] = []
+    /// The last offer that came while the link was in doubt.
+    private var heldOffer: String?
 
     public init(isLower: Bool) { self.isLower = isLower }
 
@@ -95,7 +98,9 @@ public struct Reconnect: Sendable {
     public mutating func start() -> [Step] {
         guard !isUp, !isTrying else { return [] }
         isTrying = true
-        return isLower ? offer() : []
+        if isLower { return offer() }
+        guard let offer = heldOffer else { return [] }
+        return receivedOffer(offer)
     }
 
     /// The person asked for a connection.
@@ -110,6 +115,7 @@ public struct Reconnect: Sendable {
         isUp = true
         isTrying = false
         isInDoubt = false
+        heldOffer = nil
         offersToOne = false
         offers = 0
         begin(.none)
@@ -126,6 +132,7 @@ public struct Reconnect: Sendable {
     /// The link that is up may be gone, or is fine after all.
     public mutating func doubt(_ inDoubt: Bool) {
         isInDoubt = isUp && inDoubt
+        if !isInDoubt { heldOffer = nil }
     }
 
     /// "Restarted" came from a node: whether it means that the link, still
@@ -159,8 +166,10 @@ public struct Reconnect: Sendable {
 
     /// An offer of theirs came from a node.
     public mutating func receivedOffer(_ sdp: String) -> [Step] {
+        if isInDoubt, !taken.contains(sdp) { heldOffer = sdp }
         let ours = stage == .offering || stage == .offered
         guard !isUp, !(ours && isLower), takesFirst(sdp) else { return [] }
+        heldOffer = nil
         begin(.answering)
         return [.wait(attempt: attempt, ms: Self.attemptMS), .makeAnswer(attempt: attempt, offer: sdp)]
     }

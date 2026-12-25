@@ -2134,10 +2134,10 @@ public final class Client {
             let transportID = String(parts[0]), state = String(parts[1])
             guard let convo = conversation(forTransport: transportID) else { return }
             convo.linkState = state
-            convo.link.doubt(state == "disconnected")
             switch state {
             case "connected":
                 // Back from a dip: the channel it carried is still open.
+                convo.link.doubt(false)
                 guard convo.channelOpen, !convo.connected else { return }
                 convo.link.up()
                 convo.linkStatus = ""
@@ -2151,6 +2151,7 @@ public final class Client {
                 // Meanwhile the nodes are asked: if the other side has
                 // started over, nothing is left to wait for.
                 guard let host else { return }
+                convo.link.doubt(true)
                 if convo.link.isInDoubt { pollLoop() }
                 ConvoServices.request({ [weak self] _, _ in
                     // Not if it was counted as down meanwhile: this would
