@@ -51,6 +51,8 @@ public final class Conversation: Identifiable {
     public var connected: Bool { link.isUp }
     /// Whether the link is up, and how the two find each other when not.
     var link: Reconnect
+    /// The id of a "restarted" to leave for them once a node is known.
+    var restarted: String?
     /// The data channel on the current connection has opened (and not
     /// closed): what lets a connection that dips to "disconnected" and
     /// recovers be counted as up again — its channel never re-opens.
@@ -581,6 +583,8 @@ public final class Client {
         if phase == .starting { phase = .idle }
         publishKeyPackage()
         pullLoop()
+        // The side that waits for the other's offer says that it's back.
+        for convo in conversations where !convo.link.isLower { convo.restarted = (0..<16).map { _ in UInt8.random(in: 0...255) }.hex }
         pollLoop()
         commitLoop()
         for convo in conversations { beginReconnect(convo) }
@@ -1274,7 +1278,7 @@ public final class Client {
     }
 
     private var wantsPolling: Bool {
-        phase == .inviting || phase == .joining || conversations.contains { !$0.connected || $0.forkSalt != nil }
+        phase == .inviting || phase == .joining || conversations.contains { !$0.connected || $0.link.isInDoubt || $0.forkSalt != nil }
     }
 
     private func pollOnce() {
@@ -1284,7 +1288,12 @@ public final class Client {
         if let salt = handshakeSalt {
             boxes.append((NodeAPI.handshakeBox(salt: salt, recipient: me), { [weak self] f in self?.handshakeFrame(f) }))
         }
-        for convo in conversations where !convo.connected {
+        for convo in conversations {
+            guard let id = convo.restarted, !healthyNodeURLs.isEmpty, let peer = Hash32(hex: convo.contactID) else { continue }
+            convo.restarted = nil
+            if !convo.connected { drop(SignalingFrame.restarted(id: id).wire, box: NodeAPI.handshakeBox(salt: convo.groupID, recipient: peer), urls: healthyNodeURLs) }
+        }
+        for convo in conversations where !convo.connected || convo.link.isInDoubt {
             boxes.append((NodeAPI.handshakeBox(salt: convo.groupID, recipient: me), { [weak self] f in self?.signalingFrame(f, in: convo) }))
         }
         for convo in conversations {
@@ -2018,8 +2027,8 @@ public final class Client {
 
     // MARK: - The peer channel (Part III §22–§23)
     //
-    // While the link is down, both sides poll their signaling box at every
-    // healthy node. SDP comes gathered, so no candidate frames are needed.
+    // While the link is down, or may be, both sides poll their signaling box
+    // at every healthy node. SDP comes gathered, so no candidate frames are needed.
     // Who offers, when, and what is acted on: `Reconnect` (ConvoNet), whose
     // steps are carried out here.
 
@@ -2090,9 +2099,17 @@ public final class Client {
     private func signalingFrame(_ bytes: [UInt8], in convo: Conversation) {
         guard let frame = try? SignalingFrame.fromWire(bytes) else { return }
         switch frame {
-        case .offer(let sdp): perform(convo.link.receivedOffer(sdp), in: convo)
+        case .offer(let sdp):
+            let isOver = convo.link.isOver(by: sdp)
+            if isOver { linkEnded(convo) }
+            perform(convo.link.receivedOffer(sdp), in: convo)
+            if isOver { beginReconnect(convo) }
         case .answer(let sdp): perform(convo.link.receivedAnswer(sdp), in: convo)
         case .candidate: break   // descriptions travel gathered
+        case .restarted(let id):
+            let isOver = convo.link.isOver(by: id)
+            convo.link.receivedRestarted(id)
+            if isOver { linkDown(convo) }
         }
     }
 
@@ -2104,16 +2121,20 @@ public final class Client {
 
     /// The link is gone: a call on it ends, and the side that offers starts
     /// offering again.
-    private func linkDown(_ convo: Conversation, transportID: String) {
+    private func linkDown(_ convo: Conversation) {
+        linkEnded(convo)
+        beginReconnect(convo)
+    }
+
+    private func linkEnded(_ convo: Conversation) {
         convo.channelOpen = false
         if convo.callState != .none {
             convo.callState = .none
             convo.callVideo = false
-            host?.callEnd(peer: transportID)
+            host?.callEnd(peer: convo.transportID)
         }
         convo.link.down()
         touch()
-        beginReconnect(convo)
     }
 
     private func handle(kind: String, payload: String) {
@@ -2124,6 +2145,7 @@ public final class Client {
             let transportID = String(parts[0]), state = String(parts[1])
             guard let convo = conversation(forTransport: transportID) else { return }
             convo.linkState = state
+            convo.link.doubt(state == "disconnected")
             switch state {
             case "connected":
                 // Back from a dip: the channel it carried is still open.
@@ -2137,15 +2159,18 @@ public final class Client {
                 // down after the grace. Tearing it down at once left one
                 // side "offline" beside a working channel, and the side
                 // that offers — seeing it up — never offered again.
+                // Meanwhile the nodes are asked: word from them there means
+                // that they have started over, and nothing is left to wait for.
                 guard let host else { return }
+                if convo.link.isInDoubt { pollLoop() }
                 ConvoServices.request({ [weak self] _, _ in
                     // Not if it was counted as down meanwhile: this would
                     // end the attempt to connect again.
                     guard let self, convo.connected, convo.linkState == "disconnected" else { return }
-                    self.linkDown(convo, transportID: transportID)
+                    self.linkDown(convo)
                 }, { host.delay(requestID: $0, ms: Self.disconnectGraceMS) })
             case "failed", "closed":
-                if convo.link.isDown(closed: state == "closed") { linkDown(convo, transportID: transportID) }
+                if convo.link.isDown(closed: state == "closed") { linkDown(convo) }
             default:
                 break
             }

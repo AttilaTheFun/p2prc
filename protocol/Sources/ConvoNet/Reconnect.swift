@@ -6,6 +6,12 @@
 /// - Who offers: the lower identity, as soon as it sees the link down. The
 ///   higher one waits for that offer; asking for a connection (Reconnect Now)
 ///   makes it offer too.
+/// - When the link may be gone (the connection reports "disconnected"): the
+///   nodes are asked at once, and word from the other side that waits there
+///   settles it, since nobody writes there while the link is up. An offer: they
+///   have started over, and it's answered. "Restarted", which the higher
+///   identity leaves when its app starts: this side offers. Without either,
+///   the link has its time to come back.
 /// - One attempt at a time: an offer made and waiting for its answer, or an
 ///   offer of theirs being answered. Asking during one changes nothing.
 /// - When an attempt is given up: 15 seconds after its offer was left at the
@@ -58,7 +64,7 @@ public struct Reconnect: Sendable {
     public static let makingMS: Int32 = 10_000
     /// How long the first offer has to connect once it's answered.
     public static let connectMS: Int32 = 5_000
-    /// How many offers and answers are remembered as acted on. A slow node's
+    /// How many words of theirs (offers, answers) are remembered as acted on. A slow node's
     /// copy can come after a newer one.
     static let remembered = 32
 
@@ -71,6 +77,8 @@ public struct Reconnect: Sendable {
     public private(set) var isUp = false
     /// Whether a connection is wanted: from `start` or `ask` until it's up.
     public private(set) var isTrying = false
+    /// Whether the link, still counted as up, may be gone.
+    public private(set) var isInDoubt = false
     /// Whether offers go to one node at a time: the other side answers every
     /// copy.
     public private(set) var offersToOne = false
@@ -102,6 +110,7 @@ public struct Reconnect: Sendable {
     public mutating func up() {
         isUp = true
         isTrying = false
+        isInDoubt = false
         offersToOne = false
         offers = 0
         begin(.none)
@@ -111,7 +120,25 @@ public struct Reconnect: Sendable {
     public mutating func down() {
         isUp = false
         isTrying = false
+        isInDoubt = false
         begin(.none)
+    }
+
+    /// The link that is up may be gone, or is fine after all.
+    public mutating func doubt(_ inDoubt: Bool) {
+        isInDoubt = isUp && inDoubt
+    }
+
+    /// Whether this word of theirs (an offer, or the id of their "restarted"),
+    /// come while the link counts as up, means that it's gone: then it's
+    /// `down`, and `receivedOffer` answers or `start` offers.
+    public func isOver(by word: String) -> Bool {
+        isInDoubt && !taken.contains(word)
+    }
+
+    /// "Restarted" came from a node: another node's copy says nothing new.
+    public mutating func receivedRestarted(_ id: String) {
+        _ = takesFirst(id)
     }
 
     /// Whether "failed" or "closed", reported for this peer, means `down`.
@@ -180,9 +207,9 @@ public struct Reconnect: Sendable {
         self.stage = stage
     }
 
-    private mutating func takesFirst(_ sdp: String) -> Bool {
-        guard !taken.contains(sdp) else { return false }
-        taken.append(sdp)
+    private mutating func takesFirst(_ word: String) -> Bool {
+        guard !taken.contains(word) else { return false }
+        taken.append(word)
         if taken.count > Self.remembered { taken.removeFirst() }
         return true
     }

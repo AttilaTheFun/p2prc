@@ -17,6 +17,54 @@ import Testing
         #expect(higher.ask() == [.makeOffer(attempt: 1)])
     }
 
+    @Test(arguments: [true, false]) func anOfferSettlesALinkInDoubt(isLower: Bool) {
+        var side = Reconnect(isLower: isLower)
+        _ = side.receivedOffer("old")
+        side.up()
+        #expect(!side.isOver(by: "new"))   // the link is fine
+        side.doubt(true)
+        #expect(!side.isOver(by: "old"))   // a slow node's copy
+        #expect(side.isOver(by: "new"))
+        side.down()
+        #expect(!side.isInDoubt)
+        // Answered by either side, and neither offers on top of it.
+        #expect(side.receivedOffer("new") == [.wait(attempt: side.attempt, ms: Reconnect.attemptMS), .makeAnswer(attempt: side.attempt, offer: "new")])
+        #expect(side.start() == [])
+        #expect(side.isTrying)
+    }
+
+    @Test func restartedSettlesALinkInDoubtOnce() {
+        var side = Reconnect(isLower: true)
+        side.up()
+        side.receivedRestarted("before")   // while the link is fine
+        side.doubt(true)
+        #expect(!side.isOver(by: "before"))
+        #expect(side.isOver(by: "again"))
+        side.receivedRestarted("again")
+        side.down()
+        #expect(side.start() == [.makeOffer(attempt: side.attempt)])
+        side.up()
+        side.doubt(true)
+        #expect(!side.isOver(by: "again"))
+    }
+
+    @Test func aLinkThatComesBackIsNotInDoubt() {
+        var side = Reconnect(isLower: true)
+        side.doubt(true)
+        #expect(!side.isInDoubt)   // there is no link
+        side.up()
+        side.doubt(true)
+        side.doubt(false)
+        #expect(!side.isOver(by: "offer"))
+        #expect(side.isUp)
+    }
+
+    @Test func aFrameNobodyKnowsYetIsAnError() throws {
+        let restarted = SignalingFrame.restarted(id: "00ff")
+        #expect(try SignalingFrame.fromWire(restarted.wire) == restarted)
+        #expect(throws: (any Error).self) { try SignalingFrame.fromWire([4] + restarted.wire.dropFirst()) }
+    }
+
     @Test func threeCopiesOfAnOfferGetOneAnswer() {
         var side = Reconnect(isLower: false)
         _ = side.start()
