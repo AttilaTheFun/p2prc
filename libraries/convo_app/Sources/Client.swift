@@ -104,6 +104,8 @@ public final class Conversation: Identifiable {
     private(set) var attemptSerial = 0
     /// Whether this attempt's offer has had an answer.
     var answered = false
+    /// Offers made since the link was last up.
+    var offers = 0
     /// Offers go to one node at a time, not to all: they answer every copy.
     var offersOnce = false
 
@@ -2047,7 +2049,9 @@ public final class Client {
     // - When an attempt is given up: 15 seconds after its offer was left at
     //   the nodes, or after their offer was taken; 10 seconds into making an
     //   offer that doesn't get made; at once when the connection offered
-    //   fails. The side that offered then offers again; a side that answered
+    //   fails. The first offer since the link was up has only 5 seconds once
+    //   it's answered: a page loaded twice answers and is gone. The later
+    //   ones have the whole time, for a slow connection. The side that offered then offers again; a side that answered
     //   does only if it's the lower identity. What the connection before it
     //   still reports doesn't end an attempt.
     // - Which offer wins when both offer: the lower identity's. It ignores
@@ -2064,6 +2068,8 @@ public final class Client {
     private static let reconnectMS: Int32 = 15_000
     /// How long an offer may take to make: gathering ends after 3 seconds.
     private static let offerLimitMS: Int32 = 10_000
+    /// How long the first offer has to connect once it's answered.
+    private static let connectMS: Int32 = 5_000
 
     private func beginReconnect(_ convo: Conversation) {
         guard !convo.connected, !convo.reconnecting else { return }
@@ -2088,6 +2094,7 @@ public final class Client {
     private func offerLoop(_ convo: Conversation) {
         guard let host, convo.reconnecting, !convo.connected, convo.attempt == .none else { return }
         let serial = convo.begin(.offering)
+        convo.offers += 1
         withICE { [weak self] in
             guard let self, convo.attemptSerial == serial else { return }
             // An offer whose connection is closed while it's being made never
@@ -2160,6 +2167,10 @@ public final class Client {
             }
             convo.answered = true
             host.acceptAnswer(requestID: 0, peer: convo.transportID, blob: sdp)
+            if convo.offers == 1 {
+                let serial = convo.attemptSerial
+                ConvoServices.request({ [weak self] _, _ in self?.attemptOver(convo, serial) }, { host.delay(requestID: $0, ms: Self.connectMS) })
+            }
         case .candidate:
             break   // descriptions travel gathered
         }
@@ -2232,6 +2243,7 @@ public final class Client {
             convo.channelOpen = true
             convo.linkState = "connected"
             convo.offersOnce = false
+            convo.offers = 0
             convo.connected = true
             convo.reconnecting = false
             convo.begin(.none)
