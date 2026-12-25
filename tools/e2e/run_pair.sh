@@ -38,11 +38,11 @@ done; return 1; }
 # The other side's dot as that side shows it now: online, idle or none.
 asked=0
 presence(){ local p; asked=$((asked+1)); cmd $1 "presence $asked"; for i in 1 2 3 4 5; do sleep 1; p=$(lastof $1 "\"m\":\"presence $asked " | sed 's/.* //'); [ -n "$p" ] && break; done; dot=${p:-none}; }
-# connected who: both in the thread with a green dot, and "Delivered" under
+# connected who: both in the thread with a green dot, and "Delivered" (or, later, "Attested") under
 # who's message (the last one); two minutes at most.
 connected(){ local a b end=$((SECONDS+120)); while [ $SECONDS -lt $end ]; do
   inthread a; inthread b; presence a; a=$dot; presence b; b=$dot
-  [ "$a $b" = "online online" ] && lastof $1 'text:' | grep -q 'Delivered' && return 0
+  [ "$a $b" = "online online" ] && lastof $1 'text:' | grep -qE 'Delivered|Attested' && return 0
 done; log "not connected after 2 minutes (a's dot: $a, b's dot: $b, $1: $(lastof $1 'text:' | tail -c 40))"; return 1; }
 # picture who sim file last: that side's thread, of a connected pair before
 # and after it; three tries. "last" is who sent the last message.

@@ -95,7 +95,43 @@ public final class Conversation: Identifiable {
     /// after a fork (§9.4: history stays visible; it just stops growing).
     public internal(set) var archived: [Client.Message] = []
     var reconnecting = false
-    var offering = false
+
+    /// Where the attempt to connect again stands.
+    enum Attempt { case none, offering, offered, answering }
+    private(set) var attempt = Attempt.none
+    /// Which attempt it is, so that what an earlier one left running (a
+    /// timer, a description still being made) changes nothing.
+    private(set) var attemptSerial = 0
+    /// Whether this attempt's offer has had an answer.
+    var answered = false
+    /// Offers made since the link was last up.
+    var offers = 0
+    /// Offers go to one node at a time, not to all: they answer every copy.
+    var offersOnce = false
+
+    /// Starts an attempt (or ends the one there was, with `.none`).
+    @discardableResult
+    func begin(_ attempt: Attempt) -> Int {
+        attemptSerial += 1
+        answered = false
+        self.attempt = attempt
+        return attemptSerial
+    }
+
+    /// The offer of this attempt is at the nodes.
+    func offered() { attempt = .offered }
+    /// The offers and answers acted on lately, the newest last. Each is left
+    /// at every node, so the same one is taken several times over, and a slow
+    /// node's copy can come after a newer one.
+    private var taken: [String] = []
+
+    /// Whether this offer or answer is new here; it's remembered from now on.
+    func takesFirst(_ sdp: String) -> Bool {
+        guard !taken.contains(sdp) else { return false }
+        taken.append(sdp)
+        if taken.count > 32 { taken.removeFirst() }
+        return true
+    }
     /// Hashes already acked to each node, so a re-fetch does not re-ack.
     var acked: Set<String> = []
     /// Attachments opened and handed to the host: message hash → URL.
@@ -128,7 +164,7 @@ public final class Client {
     /// The release, as the tag names it (v0.15): shown in Settings on every
     /// platform. Keep in step with the iOS and macOS Info.plist and the
     /// Android version_name.
-    public static let version = "0.7.0"
+    public static let version = "0.8.0"
 
     public struct Message: Identifiable, Equatable, Codable {
         public let id: String
@@ -2000,11 +2036,41 @@ public final class Client {
 
     // MARK: - The peer channel (Part III §22–§23)
     //
-    // The lower identity offers; the higher one answers from its signaling
-    // box. Both poll their box at every healthy node while the link is
-    // down. SDP comes gathered, so no candidate frames are needed.
+    // While the link is down, both sides poll their signaling box at every
+    // healthy node. SDP comes gathered, so no candidate frames are needed.
+    // The rules (`Conversation.attempt` says where a side stands):
+    //
+    // - Who offers: the lower identity, as soon as it sees the link down.
+    //   The higher one waits for that offer; Reconnect Now makes it offer
+    //   too.
+    // - One attempt at a time: an offer made and waiting for its answer, or
+    //   an offer of theirs being answered. Reconnect Now during one changes
+    //   nothing.
+    // - When an attempt is given up: 15 seconds after its offer was left at
+    //   the nodes, or after their offer was taken; 10 seconds into making an
+    //   offer that doesn't get made; at once when the connection offered
+    //   fails. The first offer since the link was up has only 5 seconds once
+    //   it's answered: a page loaded twice answers and is gone. The later
+    //   ones have the whole time, for a slow connection. The side that
+    //   offered then offers again; a side that answered does only if it's
+    //   the lower identity. What the connection before it still reports
+    //   doesn't end an attempt.
+    // - Which offer wins when both offer: the lower identity's. It ignores
+    //   the other's while its own is out; the higher one drops its own and
+    //   answers. A newer offer of theirs replaces the one being answered.
+    // - Each offer and each answer is acted on once, though every node hands
+    //   over a copy, and an answer only by the attempt it belongs to: not
+    //   sent once that attempt is over, not taken unless an offer is out.
+    // - Clients up to 0.7.1 answer each copy of an offer, and all but the
+    //   last answer are dead. A second answer to one offer gives them away:
+    //   the offers after it go to one node each, in turn, until the link is
+    //   up.
 
     private static let reconnectMS: Int32 = 15_000
+    /// How long an offer may take to make: gathering ends after 3 seconds.
+    private static let offerLimitMS: Int32 = 10_000
+    /// How long the first offer has to connect once it's answered.
+    private static let connectMS: Int32 = 5_000
 
     private func beginReconnect(_ convo: Conversation) {
         guard !convo.connected, !convo.reconnecting else { return }
@@ -2023,39 +2089,89 @@ public final class Client {
         offerLoop(convo)
     }
 
+    /// Offers, and again every 15 seconds until the link is up. One attempt
+    /// at a time: Reconnect Now pressed during one leaves it alone, since a
+    /// new offer closes the connection the answer to the last one is for.
     private func offerLoop(_ convo: Conversation) {
-        guard let host, convo.reconnecting, !convo.connected, !convo.offering else { return }
-        convo.offering = true
+        guard let host, convo.reconnecting, !convo.connected, convo.attempt == .none else { return }
+        let serial = convo.begin(.offering)
+        convo.offers += 1
         withICE { [weak self] in
-            guard let self else { return }
+            guard let self, convo.attemptSerial == serial else { return }
+            // An offer whose connection is closed while it's being made never
+            // answers (a browser leaves the promise pending for good), and
+            // waiting on it, this side never offered again. No network is
+            // waited on here, so a slow one doesn't run out of this time.
+            ConvoServices.request({ [weak self] _, _ in
+                guard convo.attempt == .offering else { return }
+                self?.attemptOver(convo, serial)
+            }, { host.delay(requestID: $0, ms: Self.offerLimitMS) })
             ConvoServices.request({ [weak self] ok, sdp in
-                guard let self, self.conversation(with: convo.contactID) === convo else { return }
-                convo.offering = false
+                guard let self, convo.attemptSerial == serial, self.conversation(with: convo.contactID) === convo else { return }
+                convo.offered()
                 if ok, let peer = Hash32(hex: convo.contactID) {
-                    self.drop(SignalingFrame.offer(sdp: sdp).wire, box: NodeAPI.handshakeBox(salt: convo.groupID, recipient: peer), urls: self.healthyNodeURLs)
+                    var urls = self.healthyNodeURLs
+                    if convo.offersOnce, !urls.isEmpty { urls = [urls[serial % urls.count]] }
+                    self.drop(SignalingFrame.offer(sdp: sdp).wire, box: NodeAPI.handshakeBox(salt: convo.groupID, recipient: peer), urls: urls)
                     convo.linkStatus = self.healthyNodeURLs.isEmpty ? Self.noServerStatus : "Looking for them through \(self.healthyNodeURLs.count) node(s)…"
                 }
                 self.touch()
-                ConvoServices.request({ [weak self] _, _ in self?.offerLoop(convo) }, { host.delay(requestID: $0, ms: Self.reconnectMS) })
+                ConvoServices.request({ [weak self] _, _ in self?.attemptOver(convo, serial) }, { host.delay(requestID: $0, ms: Self.reconnectMS) })
             }, { host.createOffer(requestID: $0, peer: convo.transportID) })
         }
+    }
+
+    /// This attempt had its time: another offer, unless something else began
+    /// meanwhile. After an answer, only the side that offers goes on.
+    private func attemptOver(_ convo: Conversation, _ serial: Int) {
+        guard convo.attemptSerial == serial, conversation(with: convo.contactID) === convo else { return }
+        let answered = convo.attempt == .answering
+        convo.begin(.none)
+        if !answered || selfID < convo.contactID { offerLoop(convo) }
     }
 
     private func signalingFrame(_ bytes: [UInt8], in convo: Conversation) {
         guard let host, let frame = try? SignalingFrame.fromWire(bytes), let peer = Hash32(hex: convo.contactID) else { return }
         switch frame {
         case .offer(let sdp):
-            guard !convo.connected else { return }
+            // When both sides offer at once, the lower identity's offer
+            // stands and the other side answers it. Each used to answer the
+            // other's, which closed the connection its own offer was for, and
+            // neither came up.
+            let ours = convo.attempt == .offering || convo.attempt == .offered
+            guard !convo.connected, !(ours && selfID < convo.contactID) else { return }
+            // Once: a connection is made afresh for each offer accepted, so a
+            // second copy threw away the first's. Its answer could still go
+            // out, and first: the other side then took that one, and the link
+            // never came up until the next offer, with the same odds.
+            guard convo.takesFirst(sdp) else { return }
+            let serial = convo.begin(.answering)
+            ConvoServices.request({ [weak self] _, _ in self?.attemptOver(convo, serial) }, { host.delay(requestID: $0, ms: Self.reconnectMS) })
             withICE { [weak self] in
-                guard let self else { return }
+                guard let self, convo.attemptSerial == serial else { return }
                 ConvoServices.request({ [weak self] ok, answer in
-                    guard let self, ok else { return }
+                    guard let self, ok, convo.attemptSerial == serial else { return }
                     self.drop(SignalingFrame.answer(sdp: answer).wire, box: NodeAPI.handshakeBox(salt: convo.groupID, recipient: peer), urls: self.healthyNodeURLs)
                 }, { host.acceptOffer(requestID: $0, peer: convo.transportID, blob: sdp) })
             }
         case .answer(let sdp):
-            guard !convo.connected else { return }
+            // Only while an offer of ours waits for one: a late answer, to an
+            // offer already given up, would spoil the next.
+            guard !convo.connected, convo.attempt == .offered, convo.takesFirst(sdp) else { return }
+            guard !convo.answered else {
+                // Two answers to one offer: from a client that answers every
+                // copy, and the one already taken is dead.
+                convo.offersOnce = true
+                convo.begin(.none)
+                offerLoop(convo)
+                return
+            }
+            convo.answered = true
             host.acceptAnswer(requestID: 0, peer: convo.transportID, blob: sdp)
+            if convo.offers == 1 {
+                let serial = convo.attemptSerial
+                ConvoServices.request({ [weak self] _, _ in self?.attemptOver(convo, serial) }, { host.delay(requestID: $0, ms: Self.connectMS) })
+            }
         case .candidate:
             break   // descriptions travel gathered
         }
@@ -2078,6 +2194,7 @@ public final class Client {
         }
         convo.connected = false
         convo.reconnecting = false
+        convo.begin(.none)
         touch()
         beginReconnect(convo)
     }
@@ -2096,6 +2213,7 @@ public final class Client {
                 guard convo.channelOpen, !convo.connected else { return }
                 convo.connected = true
                 convo.reconnecting = false
+                convo.begin(.none)
                 convo.linkStatus = ""
                 touch()
             case "disconnected":
@@ -2106,9 +2224,16 @@ public final class Client {
                 // that offers — seeing it up — never offered again.
                 guard let host else { return }
                 ConvoServices.request({ [weak self] _, _ in
-                    guard let self, convo.linkState == "disconnected" else { return }
+                    // Not if it was counted as down meanwhile: this would
+                    // end the attempt to connect again.
+                    guard let self, convo.connected, convo.linkState == "disconnected" else { return }
                     self.linkDown(convo, transportID: transportID)
                 }, { host.delay(requestID: $0, ms: Self.disconnectGraceMS) })
+            case "failed" where !convo.connected && (convo.attempt == .offering || convo.attempt == .answering),
+                 "closed" where !convo.connected && convo.attempt != .none:
+                // The connection this attempt replaces. (An answer whose own
+                // connection fails is given up by the side that offered.)
+                break
             case "failed", "closed":
                 linkDown(convo, transportID: transportID)
             default:
@@ -2118,8 +2243,11 @@ public final class Client {
             guard let convo = conversation(forTransport: payload) else { return }
             convo.channelOpen = true
             convo.linkState = "connected"
+            convo.offersOnce = false
+            convo.offers = 0
             convo.connected = true
             convo.reconnecting = false
+            convo.begin(.none)
             convo.linkStatus = ""
             touch()
             status = "connected"
