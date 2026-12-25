@@ -1,6 +1,7 @@
 (function(){
   const who = new URLSearchParams(location.search).get("who") || "a";
   const send=(m)=>{try{navigator.sendBeacon('/log', JSON.stringify({who, t:Date.now(), m:String(m).slice(0,3000)}));}catch(e){}};
+  send('page loaded');
   window.addEventListener('error',e=>send('error: '+(e.message||e)));
   // ?relay=1: every peer connection relayed through TURN only (no host or
   // STUN path), and each connected one's chosen candidate pair logged as
@@ -42,6 +43,10 @@
     if(cmd.startsWith('js:')){ try{ send('js '+String(eval(cmd.slice(3)))); }catch(e){ send('js error '+e); } return true; }
     if(cmd==='toggled'){ const s=document.querySelector('input[type=checkbox],[role=switch]'); send('toggled '+(s?(s.checked||s.getAttribute('aria-checked')==='true'):'none')); return true; }
     if(cmd==='toggle'){ const s=document.querySelector('input[type=checkbox],[role=switch]'); if(!s) return false; press(s.closest('[data-tap]')||s); return true; }
+    // `presence <n>`: the other side's dot in the open thread's bar, "online"
+    // (green) or "idle" (amber), or "none" outside a thread; <n> comes back,
+    // so an answer from before a reload isn't taken for this one.
+    if(cmd.startsWith('presence ')){ const dot=document.querySelector('textarea')&&[...document.querySelectorAll('body *')].map(e=>{ const r=e.getBoundingClientRect(); if(r.width<7||r.width>22||Math.abs(r.width-r.height)>1||r.top>200) return null; const c=getComputedStyle(e).backgroundColor.match(/^rgb\((\d+), (\d+), (\d+)\)$/); return c&&(+c[2]>+c[1]?'online':'idle'); }).find(Boolean); send(cmd+' '+(dot||'none')); return true; }
     if(cmd==='hash'){ send('hash '+location.hash); return true; }
     if(cmd==='dump'){ send('dump '+[...document.querySelectorAll('[aria-label],[data-tap]')].map(e=>(e.getAttribute('aria-label')||'')+':'+(e.textContent||'').trim().slice(0,30)).join(' | ')); return true; }
     return false;
