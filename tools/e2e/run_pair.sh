@@ -24,6 +24,21 @@ openwait(){ for t in 1 2 3 4; do limit 60 xcrun simctl openurl $1 "$2" >/dev/nul
 # SIGKILL: it outlives a SIGTERM, which held the wait for it until the
 # run's limit (0.3.1's fifth proof).
 shot(){ rm -f "$2"; xcrun simctl io $1 screenshot --mask=black "$2" >/dev/null 2>&1 & local pid=$! last=-1 size; for i in $(seq 1 90); do sleep 2; kill -0 $pid 2>/dev/null || break; size=$(stat -f %z "$2" 2>/dev/null || echo 0); [ "$size" -gt 0 ] && [ "$size" = "$last" ] && break; last=$size; done; kill -KILL $pid 2>/dev/null; wait $pid 2>/dev/null; [ -s "$2" ] || log "${1:0:8} no screenshot after 3 minutes: $(basename "$2")"; }
+# Safari's keyboard laid out right on a side, before its picture. Now and then
+# Safari takes the keyboard for 100 points shorter than it is (a race of its
+# own, when its keyboard comes to the front only after it has slid in; seen on
+# a Mac VM too, and more often where the simulator is slow): its address label
+# then sits behind the keys and the page's composer under their toolbar. The
+# page is then covered by less than a keyboard with its toolbar (230 points,
+# not 330); the keyboard is closed and opened again until it's right, six
+# tries at most.
+keyboard(){ local t c; for t in 1 2 3 4 5 6; do
+  cmd $1 "js:'covered $t '+Math.round(innerHeight-visualViewport.height)"
+  for i in 1 2 3 4 5 6 7 8; do sleep 1; c=$(lastof $1 '"m":"js covered '"$t " | sed 's/.* //'); [ -n "$c" ] && break; done
+  [ "${c:-0}" -ge 280 ] && return 0
+  log "$1 keyboard laid out wrong (the page covered by ${c:-?} points): opening it again, try $t"
+  cmd $1 "js:document.querySelector('textarea').blur()"; sleep 4; cmd $1 "js:document.querySelector('textarea').focus()"; sleep 6
+done; log "$1 keyboard still laid out wrong"; return 1; }
 # Onboard after the recovery phrase: the switch, then Continue, retried until
 # the inbox shows (a cold first load can still be drawing when Continue is
 # pressed); a retry is logged with the switch's state.
@@ -74,6 +89,7 @@ waitfor a 'Skip|peer-' 120; cmd a 'text:Skip'
 waitfor b 'peer-' 60; cmd b 'row'; waitfor b 'Message|Say something' 30; cmd b 'type:hello from b'; sleep 2; cmd b 'send'
 waitfor a 'hello from b' 60; cmd a 'row'; waitfor a 'text: peer-' 30; cmd a 'type:hello from a'; sleep 2; cmd a 'send'
 waitfor b 'hello from a' 60; inthread b; waitfor b '^text: peer-.*hello from a' 30
+keyboard b
 shot $B $E/web_composer_b.png
 log "a thread: $(lastof a 'text:')"; log "b thread: $(lastof b 'text:')"
 for try in 1 2 3; do cmd a 'aria:Back'; waitfor a 'Inbox' 8 && break; done; log "a inbox: $(lastof a 'text:')"; for try in 1 2 3; do cmd a 'row'; waitfor a 'text: peer-' 8 && break; done; log "a reopened: $(lastof a 'text:')"
