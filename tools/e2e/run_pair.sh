@@ -24,6 +24,37 @@ openwait(){ for t in 1 2 3 4; do limit 60 xcrun simctl openurl $1 "$2" >/dev/nul
 # SIGKILL: it outlives a SIGTERM, which held the wait for it until the
 # run's limit (0.3.1's fifth proof).
 shot(){ rm -f "$2"; xcrun simctl io $1 screenshot --mask=black "$2" >/dev/null 2>&1 & local pid=$! last=-1 size; for i in $(seq 1 90); do sleep 2; kill -0 $pid 2>/dev/null || break; size=$(stat -f %z "$2" 2>/dev/null || echo 0); [ "$size" -gt 0 ] && [ "$size" = "$last" ] && break; last=$size; done; kill -KILL $pid 2>/dev/null; wait $pid 2>/dev/null; [ -s "$2" ] || log "${1:0:8} no screenshot after 3 minutes: $(basename "$2")"; }
+# Safari reloads every open tab once, a few minutes after a fresh simulator
+# boots ("Reloading non-hibernated tabs due to web content filter change" in
+# its log). That can land anywhere in a run: the page is back at the inbox,
+# what was typed and not sent is gone, and the two have to connect again
+# (about half a minute). So a message is typed again until its own side
+# shows it, and a picture is taken only of a connected pair.
+#
+# say who text: that side sends it, three tries.
+say(){ local t; for t in 1 2 3; do
+  inthread $1; cmd $1 "type:$2"; sleep 2; cmd $1 'send'; waitfor $1 "^text: peer-.*$2" 15 && return 0; log "$1 sending again, try $t: $2"
+done; return 1; }
+# The other side's dot as that side shows it now: online, idle or none.
+asked=0
+presence(){ local p; asked=$((asked+1)); cmd $1 "presence $asked"; for i in 1 2 3 4 5; do sleep 1; p=$(lastof $1 "\"m\":\"presence $asked " | sed 's/.* //'); [ -n "$p" ] && break; done; dot=${p:-none}; }
+# connected who: both in the thread with a green dot, and "Delivered" (or, later, "Attested") under
+# who's message (the last one); two minutes at most.
+connected(){ local a b end=$((SECONDS+120)); while [ $SECONDS -lt $end ]; do
+  inthread a; inthread b; presence a; a=$dot; presence b; b=$dot
+  [ "$a $b" = "online online" ] && lastof $1 'text:' | grep -qE 'Delivered|Attested' && return 0
+done; log "not connected after 2 minutes (a's dot: $a, b's dot: $b, $1: $(lastof $1 'text:' | tail -c 40))"; return 1; }
+# picture who sim file last: that side's thread, of a connected pair before
+# and after it; three tries. "last" is who sent the last message.
+pictured=0
+picture(){ local t; for t in 1 2 3; do
+  connected $4 || return 1
+  # b's is the composer's, its keyboard up: a reload closes it.
+  [ $1 = a ] || { cmd $1 "js:document.querySelector('textarea').focus()"; sleep 4; }
+  shot $2 "$3"; presence $1
+  [ $dot = online ] && { pictured=$((pictured+1)); return 0; }
+  log "$1 lost the connection as its picture was taken: again, try $t"
+done; return 1; }
 # Onboard after the recovery phrase: the switch, then Continue, retried until
 # the inbox shows (a cold first load can still be drawing when Continue is
 # pressed); a retry is logged with the switch's state.
@@ -71,19 +102,22 @@ openwait $B "http://127.0.0.1:8765/index.html?who=b$R$H" b
 create b; sleep 2; onboard b 'Skip|peer-|Pair|Name'
 waitfor b 'Skip|peer-' 120; cmd b 'text:Skip'
 waitfor a 'Skip|peer-' 120; cmd a 'text:Skip'
-waitfor b 'peer-' 60; cmd b 'row'; waitfor b 'Message|Say something' 30; cmd b 'type:hello from b'; sleep 2; cmd b 'send'
-waitfor a 'hello from b' 60; cmd a 'row'; waitfor a 'text: peer-' 30; cmd a 'type:hello from a'; sleep 2; cmd a 'send'
+waitfor b 'peer-' 60; cmd b 'row'; waitfor b 'Message|Say something' 30; say b 'hello from b'
+waitfor a 'hello from b' 60; cmd a 'row'; waitfor a 'text: peer-' 30; say a 'hello from a'
 waitfor b 'hello from a' 60; inthread b; waitfor b '^text: peer-.*hello from a' 30
-shot $B $E/web_composer_b.png
+picture b $B $E/web_composer_b.png a
 log "a thread: $(lastof a 'text:')"; log "b thread: $(lastof b 'text:')"
 for try in 1 2 3; do cmd a 'aria:Back'; waitfor a 'Inbox' 8 && break; done; log "a inbox: $(lastof a 'text:')"; for try in 1 2 3; do cmd a 'row'; waitfor a 'text: peer-' 8 && break; done; log "a reopened: $(lastof a 'text:')"
-inthread b; cmd b 'type:after reopen'; sleep 2; cmd b 'send'; waitfor a 'after reopen' 60; log "a after reopen: $(lastof a 'text:')"
+say b 'after reopen'; waitfor a 'after reopen' 60; log "a after reopen: $(lastof a 'text:')"
 cmd a "js:(()=>{const v=visualViewport,se=document.scrollingElement,ta=document.querySelector('textarea').getBoundingClientRect();const bs=[...document.querySelectorAll('body *')].filter(e=>/after reopen/.test(e.textContent||'')&&!e.children.length);const lb=bs.length?bs[bs.length-1].getBoundingClientRect():null;const vars=[...document.querySelectorAll('[style*=\"--\"]')].map(e=>e.getAttribute('style').match(/--[^;]+/g).join(',')).join(' / ');return JSON.stringify({sy:scrollY,ih:innerHeight,vh:v.height,vt:v.offsetTop,sh:se.scrollHeight,ch:se.clientHeight,ta:[ta.top,ta.bottom],last:lb&&[lb.top,lb.bottom],vars})})()"; sleep 3; log "probe: $(lastof a 'js ')"
-shot $A $E/web_thread.png
+picture a $A $E/web_thread.png b
+log "pictures of a connected pair: $pictured of 2"
 # The peer link can take a retry to come up (the app reconnects after a failed attempt): give it a while before
 # recording it.
 if [ -n "$R" ]; then for i in $(seq 1 45); do lastof a '"m":"ice ' | grep -q 'ice connected' && lastof b '"m":"ice ' | grep -q 'ice connected' && break; sleep 1; done; fi
 log "ice a: $(lastof a '"m":"ice ' | sed 's/.*"m":"//; s/"}$//')"; log "ice b: $(lastof b '"m":"ice ' | sed 's/.*"m":"//; s/"}$//')"
+# Each time a page was loaded again, and when: a slow run explains itself.
+for who in a b; do grep "\"who\":\"$who\"" $E/weblog.txt | grep '"m":"page loaded"' | sed 1d | sed -E 's/.*"t":([0-9]+)[0-9]{3},.*/\1/' | while read -r at; do log "$who's page loaded again at $(date -r "$at" +%T)"; done; done
 log "traps: $(grep -c 'Fatal error' $E/weblog.txt)"
 log done
 pkill -f cmdserver.py; limit 60 xcrun simctl shutdown $A >/dev/null 2>&1; limit 60 xcrun simctl shutdown $B >/dev/null 2>&1; log "sims down"
