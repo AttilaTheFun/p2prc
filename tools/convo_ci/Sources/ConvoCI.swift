@@ -184,8 +184,8 @@ struct Proof: ParsableCommand {
             try log.write(to: proof.appendingPathComponent("logs/e2e.txt"), atomically: true, encoding: .utf8)
             // tools/e2e/run_pair.sh's log, judged by what happened, not by its retries ("not loaded yet,
             // reopening", a wait that timed out and was tried again): both messages arrived, the one sent after
-            // reopening the thread arrived, both peer links went through TURN (relay on both ends), no trap,
-            // and the run reached its end.
+            // reopening the thread arrived, both peer links went through TURN (relay on both ends), both pictures
+            // were taken while the two were connected, no trap, and the run reached its end.
             let lines = log.split(separator: "\n").map(String.init)
             func line(_ prefix: String) -> String? { lines.last { $0.contains(" \(prefix) ") } }
             let checks: [(String, Bool)] = [
@@ -194,6 +194,7 @@ struct Proof: ParsableCommand {
                 ("both messages", ["b thread:", "a after reopen:"].allSatisfy { line($0)?.contains("hello from a") == true && line($0)?.contains("hello from b") == true }),
                 ("the message after reopening", line("a after reopen:")?.contains("after reopen") == true),
                 ("a relayed link on both ends", ["ice a:", "ice b:"].allSatisfy { line($0)?.contains("connected relay/relay") == true }),
+                ("both pictures of a connected pair", line("pictures of a connected pair:")?.hasSuffix(" 2 of 2") == true),
                 ("no trap", line("traps:")?.hasSuffix("traps: 0") == true),
                 ("the run's end", lines.contains { $0.hasSuffix(" done") }),
             ]
