@@ -96,6 +96,10 @@ public final class Conversation: Identifiable {
     public internal(set) var archived: [Client.Message] = []
     var reconnecting = false
     var offering = false
+    /// The last offer and answer acted on. Each is left at every node, so
+    /// the same one is taken several times over.
+    var takenOffer = ""
+    var takenAnswer = ""
     /// Hashes already acked to each node, so a re-fetch does not re-ack.
     var acked: Set<String> = []
     /// Attachments opened and handed to the host: message hash → URL.
@@ -2045,7 +2049,12 @@ public final class Client {
         guard let host, let frame = try? SignalingFrame.fromWire(bytes), let peer = Hash32(hex: convo.contactID) else { return }
         switch frame {
         case .offer(let sdp):
-            guard !convo.connected else { return }
+            // Once: a connection is made afresh for each offer accepted, so a
+            // second copy threw away the first's. Its answer could still go
+            // out, and first: the other side then took that one, and the link
+            // never came up until the next offer, with the same odds.
+            guard !convo.connected, sdp != convo.takenOffer else { return }
+            convo.takenOffer = sdp
             withICE { [weak self] in
                 guard let self else { return }
                 ConvoServices.request({ [weak self] ok, answer in
@@ -2054,7 +2063,8 @@ public final class Client {
                 }, { host.acceptOffer(requestID: $0, peer: convo.transportID, blob: sdp) })
             }
         case .answer(let sdp):
-            guard !convo.connected else { return }
+            guard !convo.connected, sdp != convo.takenAnswer else { return }
+            convo.takenAnswer = sdp
             host.acceptAnswer(requestID: 0, peer: convo.transportID, blob: sdp)
         case .candidate:
             break   // descriptions travel gathered
