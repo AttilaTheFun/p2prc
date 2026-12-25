@@ -22,12 +22,11 @@ import Foundation
 public struct ChatScreen: View {
     private var client = Client.shared
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.scenePhase) private var scenePhase
     @State private var selectedContact: String?
     @State private var settingsVisible = false
     @State private var columns: NavigationSplitViewVisibility = .automatic
     @State private var compactColumn: NavigationSplitViewColumn = .sidebar
-    /// What is typed and not yet sent, per conversation.
-    @State private var drafts: [String: String] = [:]
     /// The Mac's window has no room for the details beside a conversation.
     @State private var narrow = false
 
@@ -121,6 +120,9 @@ public struct ChatScreen: View {
             }
         }
         .task { client.startIfNeeded() }
+        .onChange(of: scenePhase) { phase in
+            if phase != .active { client.saveDrafts() }
+        }
     }
 
     private var split: some View {
@@ -234,7 +236,7 @@ public struct ChatScreen: View {
                 ? "Say something — only \(name) can read it."
                 : "They're offline. Messages wait for them at the nodes.",
             footer: footer(convo),
-            draft: Binding(get: { drafts[id] ?? "" }, set: { drafts[id] = $0 }),
+            draft: Binding(get: { convo.draft }, set: { client.setDraft($0, in: convo) }),
             // A picture, where the host can pick one (a photo library, a
             // file chooser); reactions from a long press on a bubble.
             accessories: ComposerAccessories(leading: {
@@ -249,10 +251,7 @@ public struct ChatScreen: View {
                     .accessibilityLabel("Photo")
                 }
             }, trailing: { EmptyView() }),
-            send: {
-                client.send(drafts[id] ?? "", in: convo)
-                drafts[id] = ""
-            },
+            send: { client.sendDraft(in: convo) },
             onTitleTap: { client.toggleDetails() },
             onReact: { item, emoji in client.react(to: item.id, emoji: emoji, in: convo) }
         )

@@ -63,6 +63,15 @@ public final class Conversation: Identifiable {
     /// What the link is doing while down, for the info pane.
     public internal(set) var linkStatus = ""
     public internal(set) var messages: [Client.Message] = []
+    /// What is typed and not sent (`Client.setDraft`), kept on this device.
+    public internal(set) var draft = ""
+    /// Bumped by every change of the draft, so only the last one's pause saves it.
+    var draftSerial = 0
+    /// Texts sent whose message isn't known to be stored yet, with that
+    /// message and where it is stored: kept with the draft until it is.
+    var unstored: [(text: String, wire: [UInt8], key: String)] = []
+    /// False while the stored draft is being read: nothing is saved over it.
+    var draftLoaded = true
     public internal(set) var callState: Client.CallState = .none
     /// Whether the call (ringing, declined, or live) carries video.
     public internal(set) var callVideo = false
@@ -463,6 +472,7 @@ public final class Client {
         host.saveSecret(key: "identity", value: "")
         host.saveSecret(key: "phrase", value: "")
         host.save(key: "contacts", value: "")
+        for contact in contacts { host.save(key: Self.draftKey(contact.id), value: "") }
         identity = nil
         selfID = ""
         conversationStore = []
@@ -619,8 +629,11 @@ public final class Client {
         w.vec(wires) { w, m in w.vec(m) }
         w.vec(convo.state.dag.allAttestations) { w, a in w.vec(a.wire) }
         guard let sealed = seal(Data(w.bytes)) else { return }
-        host.save(key: "messages:" + convo.groupID.hex, value: sealed)
+        host.save(key: Self.messagesKey(convo), value: sealed)
+        forgetStoredTexts(convo)
     }
+
+    private static func messagesKey(_ convo: Conversation) -> String { "messages:" + convo.groupID.hex }
 
     /// The hosts' receipts (§14): what says a message reached a node.
     /// Kept so a relaunch knows what is still waiting for one.
@@ -651,6 +664,17 @@ public final class Client {
             guard let state = try? GroupState(genesis: genesis, roster: roster, identity: identity, commitSecret: secret, ownGeneration: record.generation, updatedAt: record.updatedAt ?? 0) else { return }
             let convo = Conversation(contactID: contact.id, isLower: selfID < contact.id, state: state)
             self.conversationStore.append(convo)
+            convo.draftLoaded = false
+            ConvoServices.request({ [weak self] _, payload in
+                // The one there now: a fork may have replaced it meanwhile.
+                guard let self, let convo = self.conversation(with: contact.id) else { return }
+                convo.draftLoaded = true
+                // Typed before the stored one was read: that one is kept.
+                guard convo.draft.isEmpty else { return self.saveDraft(convo) }
+                guard let data = self.open(payload) else { return }
+                convo.draft = String(decoding: data, as: UTF8.self)
+                self.touch()
+            }, { host.load(requestID: $0, key: Self.draftKey(contact.id)) })
             ConvoServices.request({ _, since in if let t = Double(since), t > 0 { convo.syncingSince = t } },
                                   { host.load(requestID: $0, key: "syncing:" + convo.groupID.hex) })
             self.loadMessages(into: convo)
@@ -1780,6 +1804,7 @@ public final class Client {
             host?.save(key: "group:" + convo.groupID.hex, value: "")
             host?.save(key: "messages:" + convo.groupID.hex, value: "")
         }
+        host?.save(key: Self.draftKey(contactID), value: "")
         conversationStore.removeAll { $0.contactID == contactID }
         contacts.removeAll { $0.id == contactID }
         saveContacts()
@@ -1945,9 +1970,11 @@ public final class Client {
         attempt(0)
     }
 
-    public func send(_ text: String, in convo: Conversation) {
+    /// The message as signed; nil when it couldn't be sent.
+    @discardableResult
+    public func send(_ text: String, in convo: Conversation) -> [UInt8]? {
         let body = Self.trim(text)
-        guard !body.isEmpty, let host else { return }
+        guard !body.isEmpty else { return nil }
         do {
             let signed = try convo.state.send(body, ts: nowMS())
             refreshMessages(convo)
@@ -1956,8 +1983,72 @@ public final class Client {
             // §10: to online peers over the channel, and to every host.
             publish(signed, in: convo)
             rotateEpochIfDue(convo)
+            return signed.wire
         } catch {
             status = "could not send: \(error)"
+            return nil
+        }
+    }
+
+    // MARK: - Drafts
+    //
+    // One per conversation, sealed like the messages and never sent anywhere.
+    // Saved when typing pauses, and at once when the app is left. A sent one
+    // goes only when its message is found in the store.
+
+    private static let draftPauseMS: Int32 = 500
+    private static func draftKey(_ contactID: String) -> String { "draft:" + contactID }
+
+    public func setDraft(_ text: String, in convo: Conversation) {
+        guard text != convo.draft, let host else { return }
+        convo.draft = text
+        convo.draftSerial += 1
+        let serial = convo.draftSerial
+        touch()
+        ConvoServices.request({ [weak self] _, _ in
+            guard let self, convo.draftSerial == serial else { return }
+            self.saveDraft(convo)
+        }, { host.delay(requestID: $0, ms: Self.draftPauseMS) })
+    }
+
+    /// Sends the draft. One that can't be sent stays.
+    public func sendDraft(in convo: Conversation) {
+        let text = convo.draft
+        guard let wire = send(text, in: convo) else { return }
+        convo.draft = ""
+        convo.draftSerial += 1
+        convo.unstored.append((text, wire, Self.messagesKey(convo)))
+        saveDraft(convo)
+        touch()
+        forgetStoredTexts(convo)
+    }
+
+    /// The app is being left: what is typed is saved now.
+    public func saveDrafts() {
+        for convo in conversations { saveDraft(convo) }
+    }
+
+    private func saveDraft(_ convo: Conversation) {
+        // Not one of a conversation that was removed or replaced meanwhile.
+        guard let host, convo.draftLoaded, conversation(with: convo.contactID) === convo else { return }
+        let text = (convo.unstored.map(\.text) + [convo.draft]).filter { !$0.isEmpty }.joined(separator: "\n")
+        guard let value = text.isEmpty ? "" : seal(Data(text.utf8)) else { return }
+        host.save(key: Self.draftKey(convo.contactID), value: value)
+    }
+
+    /// Reads the messages back: a text sent is let go once its own message is
+    /// there, whatever else is or isn't.
+    private func forgetStoredTexts(_ convo: Conversation) {
+        guard let host else { return }
+        for key in Set(convo.unstored.map(\.key)) {
+            ConvoServices.request({ [weak self] _, payload in
+                guard let self, let data = self.open(payload) else { return }
+                var r = BorshReader(Array(data))
+                guard let stored = try? r.vec({ try $0.vec() }) else { return }
+                let before = convo.unstored.count
+                convo.unstored.removeAll { sent in sent.key == key && stored.contains(sent.wire) }
+                if convo.unstored.count != before { self.saveDraft(convo) }
+            }, { host.load(requestID: $0, key: key) })
         }
     }
 
@@ -2179,6 +2270,8 @@ public final class Client {
             receive(Array(bytes), in: convo)
         case "error":
             status = payload
+        case "leaving":
+            saveDrafts()
         default:
             break
         }
@@ -2301,6 +2394,9 @@ public final class Client {
         let convo = Conversation(contactID: old.contactID, isLower: selfID < old.contactID, state: state)
         convo.archived = old.messages.map { var m = $0; m.state = "archived"; return m }
         convo.carrySigs = carrySigs
+        convo.draft = old.draft
+        convo.unstored = old.unstored
+        convo.draftLoaded = old.draftLoaded
         conversationStore.removeAll { $0 === old }
         conversationStore.append(convo)
         if let at = contacts.firstIndex(where: { $0.id == old.contactID }) { contacts[at].groupID = state.groupID.hex }
@@ -2320,6 +2416,7 @@ public final class Client {
         status = "\(displayName(for: convo.contactID)): a new conversation was started"
         refreshMessages(convo)
         saveMessages(convo)
+        saveDraft(convo)
         if !carrySigs.isEmpty { publishGenesis(convo) }
         beginReconnect(convo)
         pullLoop()
