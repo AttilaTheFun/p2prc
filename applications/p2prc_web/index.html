@@ -246,7 +246,8 @@
     // connections is exactly what a WiFi→cellular switch does to the ICE
     // path. Exposes nothing a user can't already do by closing the tab.
     window.__convoDropConnection = () => {
-      for (const [peer, entry] of conns) {
+      // A copy: the app answers by making a new connection, not one to cut.
+      for (const [peer, entry] of [...conns]) {
         if (entry.channel) { try { entry.channel.close(); } catch (e) {} }
         try { entry.pc.close(); } catch (e) {}
         emit("state", peer + " failed");
