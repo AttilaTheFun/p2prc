@@ -2044,17 +2044,18 @@ public final class Client {
         convo.offering = true
         convo.offerSerial += 1
         let serial = convo.offerSerial
-        // An offer whose connection is closed while it's being made never
-        // answers (a browser leaves the promise pending for good), and
-        // waiting on it, this side never offered again.
-        ConvoServices.request({ [weak self] _, _ in
-            guard let self, convo.offering, convo.offerSerial == serial,
-                  self.conversation(with: convo.contactID) === convo else { return }
-            convo.offering = false
-            self.offerLoop(convo)
-        }, { host.delay(requestID: $0, ms: Self.offerLimitMS) })
         withICE { [weak self] in
-            guard let self, convo.offerSerial == serial else { return }
+            guard let self else { return }
+            // An offer whose connection is closed while it's being made never
+            // answers (a browser leaves the promise pending for good), and
+            // waiting on it, this side never offered again. No network is
+            // waited on here, so a slow one doesn't run out of this time.
+            ConvoServices.request({ [weak self] _, _ in
+                guard let self, convo.offering, convo.offerSerial == serial,
+                      self.conversation(with: convo.contactID) === convo else { return }
+                convo.offering = false
+                self.offerLoop(convo)
+            }, { host.delay(requestID: $0, ms: Self.offerLimitMS) })
             ConvoServices.request({ [weak self] ok, sdp in
                 guard let self, convo.offerSerial == serial, self.conversation(with: convo.contactID) === convo else { return }
                 convo.offering = false
