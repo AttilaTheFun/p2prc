@@ -28,6 +28,8 @@ public struct ChatScreen: View {
     @State private var compactColumn: NavigationSplitViewColumn = .sidebar
     /// What is typed and not yet sent, per conversation.
     @State private var drafts: [String: String] = [:]
+    /// The Mac's window has no room for the details beside a conversation.
+    @State private var narrow = false
 
     public init() {}
 
@@ -83,8 +85,22 @@ public struct ChatScreen: View {
         return id
     }
 
-    private var infoPresented: Binding<Bool> {
-        Binding(get: { client.detailsRequested }, set: { client.setDetails($0) })
+    /// The window's width the details need on a Mac beside the sidebar and a
+    /// conversation: what it would widen to if they opened there. Narrower,
+    /// they are a sheet: a window can't always widen (half of a split
+    /// screen, a small display), and then they were cut off.
+    private static let besideDetails: CGFloat = 1080
+
+    /// The details, in the pane or in the narrow window's sheet. A place that
+    /// closes because the window changed says nothing: they stay asked for.
+    /// With no conversation open (a pairing) the sheet goes and the pane
+    /// stays, saying so: closed in the same update as the conversation was
+    /// left, AppKit laid the window out again and again until it raised.
+    private func details(inSheet: Bool) -> Binding<Bool> {
+        Binding(
+            get: { client.detailsRequested && narrow == inSheet && (!inSheet || openContactID != nil) },
+            set: { if narrow == inSheet, !inSheet || openContactID != nil { client.setDetails($0) } }
+        )
     }
 
     private func compose() {
@@ -109,7 +125,7 @@ public struct ChatScreen: View {
 
     private var split: some View {
         SplitView(columns: $columns, compactColumn: preferredCompactColumn,
-                  inspectorPresented: infoPresented, compact: compact) {
+                  inspectorPresented: details(inSheet: false), compact: compact) {
             InboxView(conversations: client.conversations.map(summary), selection: selection) {
                 if draftActive {
                     InboxCell(conversation: Self.draftRow)
@@ -143,12 +159,16 @@ public struct ChatScreen: View {
                     }
                 }
         } inspector: {
-            if let id = openContactID, let convo = client.conversation(with: id) {
-                InspectorView(isPresented: client.detailsRequested, close: { client.setDetails(false) }) {
-                    ContactInfo(client: client, convo: convo, close: { client.setDetails(false) })
-                }
-            }
+            contactDetails(shown: details(inSheet: false).wrappedValue)
         }
+        // A sheet of its own rather than SplitView's (`compact`): that one
+        // builds the whole split view again as the width crosses the line.
+        .sheet(isPresented: details(inSheet: true)) {
+            contactDetails(shown: true).frame(width: 340, height: 520)
+        }
+        .onGeometryChange(for: Bool.self) {
+            Platform.current == .macOS && $0.size.width < Self.besideDetails
+        } action: { narrow = $0 }
         // A pairing the client opened itself (an invite link, a scanned
         // code) selects the draft row the way Compose does, so when it
         // finishes the selection moves on to the new contact and a phone
@@ -168,6 +188,16 @@ public struct ChatScreen: View {
         // offers it from its application menu instead.
         .sheet(isPresented: $settingsVisible) {
             SettingsView(client: client, close: { settingsVisible = false })
+        }
+    }
+
+    private func contactDetails(shown: Bool) -> some View {
+        InspectorView(isPresented: shown, close: { client.setDetails(false) }) {
+            if let id = openContactID, let convo = client.conversation(with: id) {
+                ContactInfo(client: client, convo: convo, close: { client.setDetails(false) })
+            } else {
+                EmptyDetail(title: "No details yet", subtitle: "They're here when a conversation is open.")
+            }
         }
     }
 

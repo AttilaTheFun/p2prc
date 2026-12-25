@@ -94,6 +94,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// client's `__convoState()` hook plays in a browser.
     private var debugTimer: Timer?
 
+    /// "sheet", "pane" (a third column beside the sidebar and the
+    /// conversation) or "nowhere".
+    private static func detailsPlace(in window: NSWindow) -> String {
+        if window.attachedSheet != nil { return "sheet" }
+        func columns(_ view: NSView) -> Int {
+            // The sidebar and the conversation are a split view inside the
+            // details' own.
+            guard let split = view as? NSSplitView else { return view.subviews.map(columns).max() ?? 0 }
+            return split.arrangedSubviews
+                .filter { !split.isSubviewCollapsed($0) && $0.frame.width > 1 }
+                .reduce(0) { $0 + max(1, columns($1)) }
+        }
+        return window.contentView.map(columns) ?? 0 >= 3 ? "pane" : "nowhere"
+    }
+
     private var debugActivity: NSObjectProtocol?
 
     private func installDebugPairing() {
@@ -155,6 +170,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // `convo_ci hold-details` watches). CONVO_DEBUG_WIDTH=<points>: the
         // window made that wide first, on every Space and above the others:
         // one that can't be seen isn't laid out, so it would prove nothing.
+        // CONVO_DEBUG_CONTACT=1: a made-up contact first, with no node; the
+        // details are a contact's, so without one there are none to open.
+        if ProcessInfo.processInfo.environment["CONVO_DEBUG_CONTACT"] == "1" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                client.pairWithMadeUpContact()
+                print("DEBUG contacts: \(client.conversations.count)")
+            }
+        }
         let details = ProcessInfo.processInfo.environment["CONVO_DEBUG_DETAILS"] ?? ""
         let width = ProcessInfo.processInfo.environment["CONVO_DEBUG_WIDTH"].flatMap(Double.init)
         func window() -> NSWindow? { NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) } }
@@ -174,8 +197,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 print("DEBUG details open")
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 12) {
-                if details == "1" { client.setDetails(false) }
                 let window = window()
+                // Where the details are, as AppKit has them: asked for is not shown.
+                print("DEBUG details shown: \(window.map(Self.detailsPlace) ?? "nowhere")")
+                if details == "1" { client.setDetails(false) }
                 print("DEBUG window: \(Int(window?.frame.width ?? 0))")
                 if window?.occlusionState.contains(.visible) == true { print("DEBUG window visible") }
             }
