@@ -17,35 +17,27 @@ import Testing
         #expect(higher.ask() == [.makeOffer(attempt: 1)])
     }
 
-    @Test(arguments: [true, false]) func anOfferSettlesALinkInDoubt(isLower: Bool) {
+    @Test(arguments: [true, false]) func restartedSettlesALinkInDoubtOnce(isLower: Bool) {
         var side = Reconnect(isLower: isLower)
-        _ = side.receivedOffer("old")
         side.up()
-        #expect(!side.isOver(by: "new"))   // the link is fine
+        #expect(!side.receivedRestarted("before"))   // the link is fine
         side.doubt(true)
-        #expect(!side.isOver(by: "old"))   // a slow node's copy
-        #expect(side.isOver(by: "new"))
+        #expect(!side.receivedRestarted("before"))   // a slow node's copy
+        #expect(side.receivedRestarted("again"))
         side.down()
         #expect(!side.isInDoubt)
-        // Answered by either side, and neither offers on top of it.
-        #expect(side.receivedOffer("new") == [.wait(attempt: side.attempt, ms: Reconnect.attemptMS), .makeAnswer(attempt: side.attempt, offer: "new")])
-        #expect(side.start() == [])
-        #expect(side.isTrying)
+        #expect(side.start() == (isLower ? [.makeOffer(attempt: side.attempt)] : []))
+        side.up()
+        side.doubt(true)
+        #expect(!side.receivedRestarted("again"))
     }
 
-    @Test func restartedSettlesALinkInDoubtOnce() {
-        var side = Reconnect(isLower: true)
-        side.up()
-        side.receivedRestarted("before")   // while the link is fine
-        side.doubt(true)
-        #expect(!side.isOver(by: "before"))
-        #expect(side.isOver(by: "again"))
-        side.receivedRestarted("again")
-        side.down()
-        #expect(side.start() == [.makeOffer(attempt: side.attempt)])
+    @Test(arguments: [true, false]) func anOldOfferDoesNotEndALinkInDoubt(isLower: Bool) {
+        var side = Reconnect(isLower: isLower)
         side.up()
         side.doubt(true)
-        #expect(!side.isOver(by: "again"))
+        #expect(side.receivedOffer("a slow node's copy") == [])
+        #expect(side.isUp)
     }
 
     @Test func aLinkThatComesBackIsNotInDoubt() {
@@ -55,7 +47,7 @@ import Testing
         side.up()
         side.doubt(true)
         side.doubt(false)
-        #expect(!side.isOver(by: "offer"))
+        #expect(!side.receivedRestarted("late"))
         #expect(side.isUp)
     }
 

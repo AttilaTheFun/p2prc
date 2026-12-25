@@ -998,12 +998,12 @@ relays its candidates; both apply candidates as they arrive. ICE servers are
 the node's `/ice` answer. A side gives up after `RECEIPT_TIMEOUT × 6` (30 s)
 without the expected description.
 
-A member whose client starts, and which waits for the other's offer rather
-than offering itself, drops `restarted` once, with a fresh random `id`. The
-other may still count the channel of before as open: when its connection
-reports that it may be lost, it looks into its box, and a `restarted` or an
-`offer` there that it hasn't seen tells it to give that channel up at once.
-In any other state `restarted` changes nothing.
+A member whose client starts drops `restarted` once, before any offer, with a
+fresh random `id`. The other may still count the channel of before as open:
+when its connection reports that it may be lost, it looks into its box, and a
+`restarted` there whose `id` it hasn't seen tells it to give that channel up
+at once. In any other state `restarted` changes nothing. An `offer` says
+nothing of the kind: a slow node's copy may be older than the channel.
 
 ## 23. Data-channel framing
 

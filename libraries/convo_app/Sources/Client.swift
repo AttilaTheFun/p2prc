@@ -583,8 +583,7 @@ public final class Client {
         if phase == .starting { phase = .idle }
         publishKeyPackage()
         pullLoop()
-        // The side that waits for the other's offer says that it's back.
-        for convo in conversations where !convo.link.isLower { convo.restarted = (0..<16).map { _ in UInt8.random(in: 0...255) }.hex }
+        for convo in conversations { convo.restarted = (0..<16).map { _ in UInt8.random(in: 0...255) }.hex }
         pollLoop()
         commitLoop()
         for convo in conversations { beginReconnect(convo) }
@@ -2099,17 +2098,11 @@ public final class Client {
     private func signalingFrame(_ bytes: [UInt8], in convo: Conversation) {
         guard let frame = try? SignalingFrame.fromWire(bytes) else { return }
         switch frame {
-        case .offer(let sdp):
-            let isOver = convo.link.isOver(by: sdp)
-            if isOver { linkEnded(convo) }
-            perform(convo.link.receivedOffer(sdp), in: convo)
-            if isOver { beginReconnect(convo) }
+        case .offer(let sdp): perform(convo.link.receivedOffer(sdp), in: convo)
         case .answer(let sdp): perform(convo.link.receivedAnswer(sdp), in: convo)
         case .candidate: break   // descriptions travel gathered
         case .restarted(let id):
-            let isOver = convo.link.isOver(by: id)
-            convo.link.receivedRestarted(id)
-            if isOver { linkDown(convo) }
+            if convo.link.receivedRestarted(id) { linkDown(convo) }
         }
     }
 
@@ -2122,11 +2115,6 @@ public final class Client {
     /// The link is gone: a call on it ends, and the side that offers starts
     /// offering again.
     private func linkDown(_ convo: Conversation) {
-        linkEnded(convo)
-        beginReconnect(convo)
-    }
-
-    private func linkEnded(_ convo: Conversation) {
         convo.channelOpen = false
         if convo.callState != .none {
             convo.callState = .none
@@ -2135,6 +2123,7 @@ public final class Client {
         }
         convo.link.down()
         touch()
+        beginReconnect(convo)
     }
 
     private func handle(kind: String, payload: String) {
@@ -2159,8 +2148,8 @@ public final class Client {
                 // down after the grace. Tearing it down at once left one
                 // side "offline" beside a working channel, and the side
                 // that offers — seeing it up — never offered again.
-                // Meanwhile the nodes are asked: word from them there means
-                // that they have started over, and nothing is left to wait for.
+                // Meanwhile the nodes are asked: if the other side has
+                // started over, nothing is left to wait for.
                 guard let host else { return }
                 if convo.link.isInDoubt { pollLoop() }
                 ConvoServices.request({ [weak self] _, _ in

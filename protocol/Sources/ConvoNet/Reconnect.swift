@@ -7,10 +7,9 @@
 ///   higher one waits for that offer; asking for a connection (Reconnect Now)
 ///   makes it offer too.
 /// - When the link may be gone (the connection reports "disconnected"): the
-///   nodes are asked at once, and word from the other side that waits there
-///   settles it, since nobody writes there while the link is up. An offer: they
-///   have started over, and it's answered. "Restarted", which the higher
-///   identity leaves when its app starts: this side offers. Without either,
+///   nodes are asked at once. "Restarted", which each side leaves there when
+///   its app starts, settles it: the link is gone. An offer doesn't: it can be
+///   a slow node's copy from before the link was up. Without a new "restarted",
 ///   the link has its time to come back.
 /// - One attempt at a time: an offer made and waiting for its answer, or an
 ///   offer of theirs being answered. Asking during one changes nothing.
@@ -64,8 +63,8 @@ public struct Reconnect: Sendable {
     public static let makingMS: Int32 = 10_000
     /// How long the first offer has to connect once it's answered.
     public static let connectMS: Int32 = 5_000
-    /// How many words of theirs (offers, answers) are remembered as acted on. A slow node's
-    /// copy can come after a newer one.
+    /// How many offers, answers and "restarted" are remembered as acted on. A
+    /// slow node's copy can come after a newer one.
     static let remembered = 32
 
     /// Whether this side has the lower identity.
@@ -129,16 +128,10 @@ public struct Reconnect: Sendable {
         isInDoubt = isUp && inDoubt
     }
 
-    /// Whether this word of theirs (an offer, or the id of their "restarted"),
-    /// come while the link counts as up, means that it's gone: then it's
-    /// `down`, and `receivedOffer` answers or `start` offers.
-    public func isOver(by word: String) -> Bool {
-        isInDoubt && !taken.contains(word)
-    }
-
-    /// "Restarted" came from a node: another node's copy says nothing new.
-    public mutating func receivedRestarted(_ id: String) {
-        _ = takesFirst(id)
+    /// "Restarted" came from a node: whether it means that the link, still
+    /// counted as up, is gone (`down`). Another node's copy says nothing new.
+    public mutating func receivedRestarted(_ id: String) -> Bool {
+        takesFirst(id) && isInDoubt
     }
 
     /// Whether "failed" or "closed", reported for this peer, means `down`.
