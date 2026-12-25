@@ -129,7 +129,7 @@ public struct Reconnect: Sendable {
         stage = .offered
         let wait = Step.wait(attempt: attempt, ms: Self.attemptMS)
         guard let sdp else { return [wait] }
-        return [.leaveOffer(sdp, node: offersToOne ? attempt : nil), wait]
+        return [.leaveOffer(sdp, node: offersToOne ? offers : nil), wait]
     }
 
     /// The answer of this attempt was made.

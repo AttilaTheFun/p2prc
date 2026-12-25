@@ -112,6 +112,19 @@ import Testing
         #expect(!side.offersToOne)
     }
 
+    @Test(arguments: [2, 3]) func offersToOneNodeTakeTurns(nodes: Int) {
+        var side = offered()
+        _ = side.receivedAnswer("answer 1")
+        var steps = side.receivedAnswer("another answer"), turns: [Int] = []
+        for _ in 0..<2 * nodes {
+            guard case .makeOffer(let attempt)? = steps.first,
+                  case .leaveOffer(_, let node?)? = side.offerMade("offer \(attempt)", attempt: attempt).first else { Issue.record("no offer to one node"); return }
+            turns.append(node % nodes)
+            steps = side.timeUp(.attempt, attempt: attempt)
+        }
+        for i in 0..<nodes { #expect(Set(turns[i..<i + nodes]).count == nodes) }
+    }
+
     @Test func anOldConnectionsEndDoesNotEndAnAttempt() {
         var side = Reconnect(isLower: true)
         #expect(side.isDown(closed: true))   // nothing under way
