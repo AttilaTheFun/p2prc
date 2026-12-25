@@ -2051,9 +2051,10 @@ public final class Client {
     //   offer that doesn't get made; at once when the connection offered
     //   fails. The first offer since the link was up has only 5 seconds once
     //   it's answered: a page loaded twice answers and is gone. The later
-    //   ones have the whole time, for a slow connection. The side that offered then offers again; a side that answered
-    //   does only if it's the lower identity. What the connection before it
-    //   still reports doesn't end an attempt.
+    //   ones have the whole time, for a slow connection. The side that
+    //   offered then offers again; a side that answered does only if it's
+    //   the lower identity. What the connection before it still reports
+    //   doesn't end an attempt.
     // - Which offer wins when both offer: the lower identity's. It ignores
     //   the other's while its own is out; the higher one drops its own and
     //   answers. A newer offer of theirs replaces the one being answered.
