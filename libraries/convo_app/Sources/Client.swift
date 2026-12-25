@@ -2086,10 +2086,7 @@ public final class Client {
                 }, { host.acceptOffer(requestID: $0, peer: convo.transportID, blob: sdp) })
             }
         case .answer(let sdp):
-            // One without a candidate is from a connection closed before it
-            // had any (0.7.1 and before send it, ahead of the good one).
-            guard !convo.connected, convo.takesFirst(sdp),
-                  sdp.split(whereSeparator: \.isNewline).contains(where: { $0.hasPrefix("a=candidate") }) else { return }
+            guard !convo.connected, convo.takesFirst(sdp) else { return }
             host.acceptAnswer(requestID: 0, peer: convo.transportID, blob: sdp)
         case .candidate:
             break   // descriptions travel gathered
