@@ -164,6 +164,9 @@
     }
     const emit = (kind, payload) =>
       withBridge((b) => b.convoEvent(kind, String(payload)));
+    // The page may not come back from either: the client saves what is typed.
+    window.addEventListener("pagehide", () => emit("leaving", ""));
+    document.addEventListener("visibilitychange", () => { if (document.hidden) emit("leaving", ""); });
     const done = (id, ok, payload) => {
       if (!id) return;
       withBridge((b) => b.convoRequestComplete(id, ok, String(payload)));
@@ -385,7 +388,8 @@
         localVideo.srcObject = null;
         showVideo(false);
       },
-      save(key, value) { localStorage.setItem(scoped(key), value); },
+      // A full store throws, which must not end the client's own call.
+      save(key, value) { try { localStorage.setItem(scoped(key), value); } catch (e) { console.warn("[convo] not saved:", key.split(":")[0], e.name); } },
       load(requestID, key) { done(requestID, true, localStorage.getItem(scoped(key)) || ""); },
       // A browser has no keychain. Secrets sit in this origin's localStorage
       // sealed (AES-GCM) under a non-extractable key that lives in IndexedDB

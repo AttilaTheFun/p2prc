@@ -59,6 +59,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         installDebugPairing()
     }
 
+    /// Quit says nothing to the scene: what is typed is saved here.
+    func applicationWillTerminate(_ notification: Notification) {
+        Client.shared.saveDrafts()
+    }
+
     // MARK: - The conversation title
 
     /// Messages' title on the Mac, as MessagesUI's titlebar accessory: it
