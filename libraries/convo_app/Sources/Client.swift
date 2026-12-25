@@ -1539,6 +1539,23 @@ public final class Client {
         commitLoop()
     }
 
+    /// Pairs with a contact made up here, both ends of the handshake in
+    /// memory and no node asked: a conversation to look at, for the tests'
+    /// hooks. Nobody holds the other end.
+    public func pairWithMadeUpContact() {
+        guard let identity, let mine = keyPackage,
+              let other = try? ConvoIdentity(words: Mnemonic.generate()) else { return }
+        let theirs = other.keyPackage(name: "", hpkeIndex: hpkeIndex)
+        let joiner = HandshakeJoiner(identity: other)
+        joiner.minTotalHosts = 1
+        let proposal = HandshakeFrame.Proposal.defaults(members: 2, homeNodes: [other.publicKey])
+        guard let creator = try? HandshakeCreator(identity: identity, roster: [mine, theirs], proposal: proposal),
+              let announce = try? joiner.receive(creator.invite()),
+              (try? creator.receive(announce)) != nil,
+              let state = try? creator.session() else { return }
+        adopt(state, peer: theirs)
+    }
+
     // MARK: - Commitments and attestations (§5–§7, §16a)
     //
     // Home nodes hold the genesis record, receipt every item into a batch

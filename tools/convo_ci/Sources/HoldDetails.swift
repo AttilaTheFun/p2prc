@@ -3,18 +3,19 @@
 // a crash about 10 seconds later. So each width is held well past that, and
 // the app must still run and have settled.
 //
-// It needs a desktop session and no node: the app's own hook
-// (ConvoMacApp's CONVO_DEBUG_PAIRING) makes a throwaway identity and opens
-// the details. Over ssh, run it as `sudo launchctl asuser <uid> …`.
+// It needs a desktop session and no node: the app's own hooks
+// (ConvoMacApp's CONVO_DEBUG_PAIRING and CONVO_DEBUG_CONTACT) make a
+// throwaway identity and a made-up contact, and open its details. Over ssh,
+// run it as `sudo launchctl asuser <uid> …`.
 //
-// The pane is empty, with no contact paired, and narrower than a contact's:
-// on macOS 27.0.1 the unfixed app crashed at 800 points here, and at 960
-// (the window's old default) only with a contact. On 27.3 it didn't crash at
-// all, so the check means something on 27.0.1 (Xcode 27.2's machine) alone.
+// On macOS 27.0.1 the unfixed app crashed at 960 points (the window's old
+// default). On 27.3 it didn't crash at all, so the check means something on
+// 27.0.1 (Xcode 27.2's machine) alone.
 //
-// The widths: the default window's, the one that crashed here, and the
-// narrowest the window goes with the details closed. One at a time, since a
-// window that another covers isn't laid out, and passes whatever it does.
+// The widths: the default window's, where the details are a pane, then one
+// that crashed and the narrowest the window goes, where they are a sheet
+// (ChatScreen's besideDetails). One at a time, since a window that another
+// covers isn't laid out, and passes whatever it does.
 import ArgumentParser
 import Foundation
 
@@ -34,6 +35,9 @@ struct HoldDetails: ParsableCommand {
 
     @Option(help: "The most of a core the app may use once it has settled, in percent.")
     var most = 20.0
+
+    /// The window's width from which the details are a pane (ChatScreen's).
+    private static let besideDetails = 1080
 
     /// When the hook opens the details, after launch.
     private var opensAt: Double { 8 }
@@ -58,7 +62,8 @@ struct HoldDetails: ParsableCommand {
                 let used = (after - before) / Double(max(seconds - 10, 1)) * 100
                 result = String(format: "up after %d s, %.1f%% of a core", seconds, used)
                 if used > most { failures.append("\(width) points: never settled") }
-                if !said.contains("DEBUG details open") { failures.append("\(width) points: the details never opened") }
+                let place = width < Self.besideDetails ? "sheet" : "pane"
+                if !said.contains("DEBUG details shown: \(place)") { failures.append("\(width) points: the details never opened as a \(place)") }
                 if !said.contains("DEBUG window visible") { failures.append("\(width) points: the window couldn't be seen, so nothing was tested") }
             } else {
                 result = "gone before \(seconds) s"
@@ -90,7 +95,7 @@ private final class Held {
         process.arguments = ["-ApplePersistenceIgnoreState", "YES"]
         // No node to reach: nothing listens on port 9.
         process.environment = ProcessInfo.processInfo.environment.merging([
-            "CONVO_DEBUG_PAIRING": "1", "CONVO_DEBUG_DETAILS": "hold", "CONVO_DEBUG_WIDTH": "\(width)",
+            "CONVO_DEBUG_PAIRING": "1", "CONVO_DEBUG_CONTACT": "1", "CONVO_DEBUG_DETAILS": "hold", "CONVO_DEBUG_WIDTH": "\(width)",
             "CONVO_DATA_SUITE": suite, "CONVO_SEEDS": "http://127.0.0.1:9",
         ]) { $1 }
         process.standardOutput = output

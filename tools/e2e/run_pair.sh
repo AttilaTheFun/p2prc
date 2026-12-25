@@ -72,7 +72,11 @@ W=$(cd "$ROOT" && echo "$(bazel info execution_root 2>/dev/null)/$(bazel cquery 
 rm -rf $E/site && cp -R "$W" $E/site && chmod -R u+w $E/site && cp $HERE/driver.js $E/site/
 python3 -c "
 p='$E/site/index.html'; s=open(p).read(); open(p,'w').write(s.replace('<head>','<head><script src=\"/driver.js\"></script>',1))"
-pkill -f cmdserver.py; rm -f $E/cmds.txt.* $E/weblog.txt $E/pair.log; (cd $E/site && nohup python3 $HERE/cmdserver.py 8765 $E/weblog.txt $E/cmds.txt >/dev/null 2>&1 &)
+# The page's server, stopped by the pid it was started with (a run cut short
+# leaves its own behind), and only if that is still the server.
+stopserver(){ local pid; pid=$(cat $E/server.pid 2>/dev/null) && ps -p "$pid" -o command= 2>/dev/null | grep -q cmdserver.py && kill "$pid"; rm -f $E/server.pid; }
+stopserver; rm -f $E/cmds.txt.* $E/weblog.txt $E/pair.log
+(cd $E/site && { nohup python3 $HERE/cmdserver.py 8765 $E/weblog.txt $E/cmds.txt >/dev/null 2>&1 & echo $! > $E/server.pid; })
 # Each simulator erased and booted under a time limit, and booted once more
 # if it isn't up in 5 minutes: a boot that fails leaves `bootstatus -b`
 # waiting for ever (a release's proof hung there until the job's timeout).
@@ -120,4 +124,4 @@ log "ice a: $(lastof a '"m":"ice ' | sed 's/.*"m":"//; s/"}$//')"; log "ice b: $
 for who in a b; do grep "\"who\":\"$who\"" $E/weblog.txt | grep '"m":"page loaded"' | sed 1d | sed -E 's/.*"t":([0-9]+)[0-9]{3},.*/\1/' | while read -r at; do log "$who's page loaded again at $(date -r "$at" +%T)"; done; done
 log "traps: $(grep -c 'Fatal error' $E/weblog.txt)"
 log done
-pkill -f cmdserver.py; limit 60 xcrun simctl shutdown $A >/dev/null 2>&1; limit 60 xcrun simctl shutdown $B >/dev/null 2>&1; log "sims down"
+stopserver; limit 60 xcrun simctl shutdown $A >/dev/null 2>&1; limit 60 xcrun simctl shutdown $B >/dev/null 2>&1; log "sims down"
