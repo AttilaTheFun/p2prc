@@ -102,11 +102,16 @@ public final class Conversation: Identifiable {
     /// Which attempt it is, so that what an earlier one left running (a
     /// timer, a description still being made) changes nothing.
     private(set) var attemptSerial = 0
+    /// Whether this attempt's offer has had an answer.
+    var answered = false
+    /// Offers go to one node at a time, not to all: they answer every copy.
+    var offersOnce = false
 
     /// Starts an attempt (or ends the one there was, with `.none`).
     @discardableResult
     func begin(_ attempt: Attempt) -> Int {
         attemptSerial += 1
+        answered = false
         self.attempt = attempt
         return attemptSerial
     }
@@ -2029,9 +2034,31 @@ public final class Client {
 
     // MARK: - The peer channel (Part III §22–§23)
     //
-    // The lower identity offers; the higher one answers from its signaling
-    // box. Both poll their box at every healthy node while the link is
-    // down. SDP comes gathered, so no candidate frames are needed.
+    // While the link is down, both sides poll their signaling box at every
+    // healthy node. SDP comes gathered, so no candidate frames are needed.
+    // The rules (`Conversation.attempt` says where a side stands):
+    //
+    // - Who offers: the lower identity, as soon as it sees the link down.
+    //   The higher one waits for that offer; Reconnect Now makes it offer
+    //   too.
+    // - One attempt at a time: an offer made and waiting for its answer, or
+    //   an offer of theirs being answered. Reconnect Now during one changes
+    //   nothing.
+    // - When an attempt is given up: 15 seconds after its offer was left at
+    //   the nodes, or after their offer was taken; 10 seconds into making an
+    //   offer that doesn't get made; at once when its connection fails. The
+    //   side that offered then offers again; a side that answered does only
+    //   if it's the lower identity.
+    // - Which offer wins when both offer: the lower identity's. It ignores
+    //   the other's while its own is out; the higher one drops its own and
+    //   answers. A newer offer of theirs replaces the one being answered.
+    // - Each offer and each answer is acted on once, though every node hands
+    //   over a copy, and an answer only by the attempt it belongs to: not
+    //   sent once that attempt is over, not taken unless an offer is out.
+    // - Clients up to 0.7.1 answer each copy of an offer, and all but the
+    //   last answer are dead. A second answer to one offer gives them away:
+    //   the offers after it go to one node each, in turn, until the link is
+    //   up.
 
     private static let reconnectMS: Int32 = 15_000
     /// How long an offer may take to make: gathering ends after 3 seconds.
@@ -2074,7 +2101,9 @@ public final class Client {
                 guard let self, convo.attemptSerial == serial, self.conversation(with: convo.contactID) === convo else { return }
                 convo.offered()
                 if ok, let peer = Hash32(hex: convo.contactID) {
-                    self.drop(SignalingFrame.offer(sdp: sdp).wire, box: NodeAPI.handshakeBox(salt: convo.groupID, recipient: peer), urls: self.healthyNodeURLs)
+                    var urls = self.healthyNodeURLs
+                    if convo.offersOnce, !urls.isEmpty { urls = [urls[serial % urls.count]] }
+                    self.drop(SignalingFrame.offer(sdp: sdp).wire, box: NodeAPI.handshakeBox(salt: convo.groupID, recipient: peer), urls: urls)
                     convo.linkStatus = self.healthyNodeURLs.isEmpty ? Self.noServerStatus : "Looking for them through \(self.healthyNodeURLs.count) node(s)…"
                 }
                 self.touch()
@@ -2120,6 +2149,15 @@ public final class Client {
             // Only while an offer of ours waits for one: a late answer, to an
             // offer already given up, would spoil the next.
             guard !convo.connected, convo.attempt == .offered, convo.takesFirst(sdp) else { return }
+            guard !convo.answered else {
+                // Two answers to one offer: from a client that answers every
+                // copy, and the one already taken is dead.
+                convo.offersOnce = true
+                convo.begin(.none)
+                offerLoop(convo)
+                return
+            }
+            convo.answered = true
             host.acceptAnswer(requestID: 0, peer: convo.transportID, blob: sdp)
         case .candidate:
             break   // descriptions travel gathered
@@ -2187,6 +2225,7 @@ public final class Client {
             guard let convo = conversation(forTransport: payload) else { return }
             convo.channelOpen = true
             convo.linkState = "connected"
+            convo.offersOnce = false
             convo.connected = true
             convo.reconnecting = false
             convo.begin(.none)
