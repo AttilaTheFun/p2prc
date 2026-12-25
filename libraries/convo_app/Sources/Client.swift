@@ -67,9 +67,9 @@ public final class Conversation: Identifiable {
     public internal(set) var draft = ""
     /// Bumped by every change of the draft, so only the last one's pause saves it.
     var draftSerial = 0
-    /// Texts sent whose message isn't known to be stored yet: kept with the
-    /// draft until it is.
-    var unstored: [String] = []
+    /// Texts sent whose message isn't known to be stored yet, with that
+    /// message and where it is stored: kept with the draft until it is.
+    var unstored: [(text: String, wire: [UInt8], key: String)] = []
     /// False while the stored draft is being read: nothing is saved over it.
     var draftLoaded = true
     public internal(set) var callState: Client.CallState = .none
@@ -629,8 +629,11 @@ public final class Client {
         w.vec(wires) { w, m in w.vec(m) }
         w.vec(convo.state.dag.allAttestations) { w, a in w.vec(a.wire) }
         guard let sealed = seal(Data(w.bytes)) else { return }
-        host.save(key: "messages:" + convo.groupID.hex, value: sealed)
+        host.save(key: Self.messagesKey(convo), value: sealed)
+        forgetStoredTexts(convo)
     }
+
+    private static func messagesKey(_ convo: Conversation) -> String { "messages:" + convo.groupID.hex }
 
     /// The hosts' receipts (§14): what says a message reached a node.
     /// Kept so a relaunch knows what is still waiting for one.
@@ -1967,10 +1970,11 @@ public final class Client {
         attempt(0)
     }
 
+    /// The message as signed; nil when it couldn't be sent.
     @discardableResult
-    public func send(_ text: String, in convo: Conversation) -> Bool {
+    public func send(_ text: String, in convo: Conversation) -> [UInt8]? {
         let body = Self.trim(text)
-        guard !body.isEmpty else { return false }
+        guard !body.isEmpty else { return nil }
         do {
             let signed = try convo.state.send(body, ts: nowMS())
             refreshMessages(convo)
@@ -1979,10 +1983,10 @@ public final class Client {
             // §10: to online peers over the channel, and to every host.
             publish(signed, in: convo)
             rotateEpochIfDue(convo)
-            return true
+            return signed.wire
         } catch {
             status = "could not send: \(error)"
-            return false
+            return nil
         }
     }
 
@@ -2010,10 +2014,10 @@ public final class Client {
     /// Sends the draft. One that can't be sent stays.
     public func sendDraft(in convo: Conversation) {
         let text = convo.draft
-        guard send(text, in: convo) else { return }
+        guard let wire = send(text, in: convo) else { return }
         convo.draft = ""
         convo.draftSerial += 1
-        convo.unstored.append(text)
+        convo.unstored.append((text, wire, Self.messagesKey(convo)))
         saveDraft(convo)
         touch()
         forgetStoredTexts(convo)
@@ -2027,23 +2031,25 @@ public final class Client {
     private func saveDraft(_ convo: Conversation) {
         // Not one of a conversation that was removed or replaced meanwhile.
         guard let host, convo.draftLoaded, conversation(with: convo.contactID) === convo else { return }
-        let text = (convo.unstored + [convo.draft]).filter { !$0.isEmpty }.joined(separator: "\n")
+        let text = (convo.unstored.map(\.text) + [convo.draft]).filter { !$0.isEmpty }.joined(separator: "\n")
         guard let value = text.isEmpty ? "" : seal(Data(text.utf8)) else { return }
         host.save(key: Self.draftKey(convo.contactID), value: value)
     }
 
-    /// Reads the messages back: the texts sent are let go once every message
-    /// of this conversation is there.
+    /// Reads the messages back: a text sent is let go once its own message is
+    /// there, whatever else is or isn't.
     private func forgetStoredTexts(_ convo: Conversation) {
         guard let host else { return }
-        ConvoServices.request({ [weak self] _, payload in
-            guard let self, let data = self.open(payload) else { return }
-            var r = BorshReader(Array(data))
-            guard let stored = try? r.vec({ try $0.vec() }),
-                  Set(convo.state.dag.messages.values.map(\.wire)).isSubset(of: Set(stored)) else { return }
-            convo.unstored = []
-            self.saveDraft(convo)
-        }, { host.load(requestID: $0, key: "messages:" + convo.groupID.hex) })
+        for key in Set(convo.unstored.map(\.key)) {
+            ConvoServices.request({ [weak self] _, payload in
+                guard let self, let data = self.open(payload) else { return }
+                var r = BorshReader(Array(data))
+                guard let stored = try? r.vec({ try $0.vec() }) else { return }
+                let before = convo.unstored.count
+                convo.unstored.removeAll { sent in sent.key == key && stored.contains(sent.wire) }
+                if convo.unstored.count != before { self.saveDraft(convo) }
+            }, { host.load(requestID: $0, key: key) })
+        }
     }
 
     /// §9.2: while another member's attestation names a head this member
