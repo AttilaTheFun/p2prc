@@ -20,16 +20,16 @@ import Testing
     @Test(arguments: [true, false]) func restartedSettlesALinkInDoubtOnce(isLower: Bool) {
         var side = Reconnect(isLower: isLower)
         side.up()
-        #expect(!side.receivedRestarted("before"))   // the link is fine
+        #expect(side.receivedRestarted("before") == false)   // the link is fine
         side.doubt(true)
-        #expect(!side.receivedRestarted("before"))   // a slow node's copy
-        #expect(side.receivedRestarted("again"))
+        #expect(side.receivedRestarted("before") == false)   // a slow node's copy
+        #expect(side.receivedRestarted("again") == true)
         side.down()
         #expect(!side.isInDoubt)
         #expect(side.start() == (isLower ? [.makeOffer(attempt: side.attempt)] : []))
         side.up()
         side.doubt(true)
-        #expect(!side.receivedRestarted("again"))
+        #expect(side.receivedRestarted("again") == false)
     }
 
     @Test(arguments: [true, false]) func anOldOfferDoesNotEndALinkInDoubt(isLower: Bool) {
@@ -47,7 +47,7 @@ import Testing
         side.up()
         side.doubt(true)
         side.doubt(false)
-        #expect(!side.receivedRestarted("late"))
+        #expect(side.receivedRestarted("late") == false)
         #expect(side.isUp)
     }
 
