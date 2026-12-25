@@ -96,6 +96,8 @@ public final class Conversation: Identifiable {
     public internal(set) var archived: [Client.Message] = []
     var reconnecting = false
     var offering = false
+    /// Which offer is being made, so one that ran out of time says nothing.
+    var offerSerial = 0
     /// The offers and answers acted on lately, the newest last. Each is left
     /// at every node, so the same one is taken several times over, and a slow
     /// node's copy can come after a newer one.
@@ -2017,6 +2019,8 @@ public final class Client {
     // down. SDP comes gathered, so no candidate frames are needed.
 
     private static let reconnectMS: Int32 = 15_000
+    /// How long an offer may take to make: gathering ends after 3 seconds.
+    private static let offerLimitMS: Int32 = 10_000
 
     private func beginReconnect(_ convo: Conversation) {
         guard !convo.connected, !convo.reconnecting else { return }
@@ -2038,10 +2042,21 @@ public final class Client {
     private func offerLoop(_ convo: Conversation) {
         guard let host, convo.reconnecting, !convo.connected, !convo.offering else { return }
         convo.offering = true
+        convo.offerSerial += 1
+        let serial = convo.offerSerial
+        // An offer whose connection is closed while it's being made never
+        // answers (a browser leaves the promise pending for good), and
+        // waiting on it, this side never offered again.
+        ConvoServices.request({ [weak self] _, _ in
+            guard let self, convo.offering, convo.offerSerial == serial,
+                  self.conversation(with: convo.contactID) === convo else { return }
+            convo.offering = false
+            self.offerLoop(convo)
+        }, { host.delay(requestID: $0, ms: Self.offerLimitMS) })
         withICE { [weak self] in
-            guard let self else { return }
+            guard let self, convo.offerSerial == serial else { return }
             ConvoServices.request({ [weak self] ok, sdp in
-                guard let self, self.conversation(with: convo.contactID) === convo else { return }
+                guard let self, convo.offerSerial == serial, self.conversation(with: convo.contactID) === convo else { return }
                 convo.offering = false
                 if ok, let peer = Hash32(hex: convo.contactID) {
                     self.drop(SignalingFrame.offer(sdp: sdp).wire, box: NodeAPI.handshakeBox(salt: convo.groupID, recipient: peer), urls: self.healthyNodeURLs)
@@ -2070,7 +2085,10 @@ public final class Client {
                 }, { host.acceptOffer(requestID: $0, peer: convo.transportID, blob: sdp) })
             }
         case .answer(let sdp):
-            guard !convo.connected, convo.takesFirst(sdp) else { return }
+            // One without a candidate is from a connection closed before it
+            // had any (0.7.1 and before send it, ahead of the good one).
+            guard !convo.connected, convo.takesFirst(sdp),
+                  sdp.split(whereSeparator: \.isNewline).contains(where: { $0.hasPrefix("a=candidate") }) else { return }
             host.acceptAnswer(requestID: 0, peer: convo.transportID, blob: sdp)
         case .candidate:
             break   // descriptions travel gathered
