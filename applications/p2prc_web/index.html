@@ -265,6 +265,22 @@
       entry.shown.clear();
       if (cleared) showVideo(!!(remoteVideo.srcObject || localVideo.srcObject));
     }
+    // What became of a call's video, once, five seconds in, for the console:
+    // the format and the frames each way. No addresses, no names.
+    function logVideo(entry) {
+      setTimeout(async () => {
+        if (!entry.localStream || entry.pc.signalingState === "closed") return;
+        const stats = await entry.pc.getStats(), said = [];
+        for (const s of stats.values()) {
+          if (s.kind !== "video" || (s.type !== "inbound-rtp" && s.type !== "outbound-rtp")) continue;
+          const codec = stats.get(s.codecId)?.mimeType || "no format";
+          said.push(s.type === "inbound-rtp"
+            ? `in ${codec}, frames received ${s.framesReceived || 0}, decoded ${s.framesDecoded || 0}`
+            : `out ${codec}, frames sent ${s.framesSent || 0}`);
+        }
+        console.info("[convo] call video:", said.join("; ") || "none");
+      }, 5000);
+    }
     function closeEntry(peer) {
       const entry = conns.get(peer);
       if (!entry) return;
@@ -423,6 +439,7 @@
             for (const sender of entry.pc.getSenders()) if (sender.track === track) entry.pc.removeTrack(sender);
           }
           if (camera.length) { localVideo.srcObject = null; showVideo(false); }
+          logVideo(entry);
           if (!isOffer) return done(requestID, true, "");
           const answer = await entry.pc.createAnswer();
           await entry.pc.setLocalDescription(answer);

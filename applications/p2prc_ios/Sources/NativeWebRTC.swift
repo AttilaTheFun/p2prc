@@ -149,12 +149,13 @@ actor NativeWebRTC {
         return sdp
     }
 
-    /// The media lines and their directions, for the log: what each side
-    /// agreed to send and receive.
+    /// The media lines, their directions and the video formats, for the log:
+    /// what each side agreed to send and receive. No addresses, no names.
     private static func logMedia(_ label: String, _ sdp: String) {
         let lines = sdp.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
         let summary = lines.filter {
             $0.hasPrefix("m=") || $0 == "a=sendrecv" || $0 == "a=sendonly" || $0 == "a=recvonly" || $0 == "a=inactive"
+                || ($0.hasPrefix("a=rtpmap:") && $0.hasSuffix("/90000") && !$0.hasSuffix(" rtx/90000"))
         }
         NSLog("Convo %@ media (%d lines): %@", label, lines.count, summary.joined(separator: " | "))
     }
