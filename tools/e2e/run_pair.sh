@@ -50,24 +50,38 @@ done; log "not connected after 2 minutes (a's dot: $a, b's dot: $b, $1: $(lastof
 # sits behind the keys and the page's composer under their toolbar. The page is
 # then covered by 230 points, not 330 (measured on the iPhone 18 Pro, iOS 27.2;
 # 280 lies between them, and a phone with a shorter keyboard needs its own); the
-# keyboard is closed and opened again until it's right, six tries at most. It
-# can also take well over 6 seconds to come up the first time (0 points, or
-# something between, until then): closing it then only starts it over, so a try
-# waits for it, up to 8 readings, and ends sooner only when it stands still at
-# a wrong height.
-covered(){ asked=$((asked+1)); c=; cmd $1 "js:'covered $asked '+Math.round(innerHeight-visualViewport.height)"; for i in 1 2 3 4 5 6 7 8; do sleep 1; c=$(lastof $1 '"m":"js covered '"$asked " | sed 's/.* //'); [ -n "$c" ] && break; done; [ "${c:-0}" -ge 280 ]; }
-keyboard(){ local t n last; for t in 1 2 3 4 5 6; do
-  last=; for n in 1 2 3 4 5 6 7 8; do
-    covered $1 && return 0
-    [ "${c:-0}" -gt 100 ] && [ "$c" = "$last" ] && break; last=$c; sleep 1
+# keyboard is closed and opened again until it's right, six tries at most.
+#
+# While the keyboard comes up Safari scrolls the page and back, up to 12 seconds
+# on a slow simulator, and passes through the right numbers on the way: so it's
+# right when two readings in a row are, unscrolled and the composer above it.
+# It can also take long to come up, or not come back once it's closed: a try
+# waits up to 8 readings (less where it stands still at a wrong height), and a
+# keyboard that's right is left as it is.
+covered(){ asked=$((asked+1)); c=; w=; cmd $1 "js:(()=>{const v=visualViewport,t=document.querySelector('textarea');return 'covered $asked '+(t&&Math.abs(v.offsetTop)<2&&Math.abs(scrollY)<2&&t.getBoundingClientRect().bottom<=v.height+1?'settled ':'moving ')+Math.round(innerHeight-v.height)})()"
+  for i in 1 2 3 4 5 6 7 8; do sleep 1; c=$(lastof $1 '"m":"js covered '"$asked "); [ -n "$c" ] && break; done; w=$(echo "$c" | awk '{print $(NF-1)}'); c=${c##* }; [ "$w" = settled ] && [ "${c:-0}" -ge 280 ]; }
+focus(){ cmd $1 "js:document.querySelector('textarea').focus()"; }
+reopen(){ cmd $1 "js:document.querySelector('textarea').blur()"; sleep 4; focus $1; sleep 3; }
+keyboard(){ local t n last right; for t in 1 2 3 4 5 6; do
+  last=; right=0; for n in 1 2 3 4 5 6 7 8; do
+    if covered $1; then right=$((right+1)); [ $right = 2 ] && return 0; continue; fi
+    right=0; [ "$w" = settled ] && [ "${c:-0}" -gt 100 ] && [ "$c" = "$last" ] && break; last=$c; sleep 1
   done
-  log "$1 keyboard laid out wrong or not up (the page covered by ${c:-?} points): opening it again, try $t"
-  cmd $1 "js:document.querySelector('textarea').blur()"; sleep 4; cmd $1 "js:document.querySelector('textarea').focus()"; sleep 3
+  log "$1 keyboard laid out wrong or not up (the page covered by ${c:-?} points, ${w:-no answer}): opening it again, try $t"; reopen $1
 done; log "$1 keyboard still laid out wrong"; return 1; }
-# shotstill sim file: a picture of a page that stands still. After the keyboard
-# is up the page can go on moving for some seconds (its composer still under the
-# keyboard's toolbar, its title halfway down), and nothing the page says shows
-# it: so pictures are taken until two in a row show the same, eight at most.
+# rightkeys who file: the keyboard was right in that picture: still laid out
+# right after it, and with capitals, as over an empty composer. It can show
+# small letters, and suggestions for the message just sent, well after the
+# composer was emptied: it has missed that the text is gone. Waiting isn't
+# known to help, so it's opened again. Letters it can't tell are left alone.
+rightkeys(){ local l; covered $1 || { log "$1 keyboard gone or laid out wrong as its picture was taken (the page covered by ${c:-?} points, ${w:-no answer})"; return 1; }
+  l=$(limit 60 $E/keyletters "$2" 2>/dev/null); [ "$l" = small ] && { log "$1 keyboard shows small letters over an empty composer"; return 1; }
+  [ "$l" = capital ] || log "$1 keyboard's letters can't be told (${l:-no answer})"; return 0; }
+# shotstill sim file: a picture of a page that stands still. Safari can draw the
+# page seconds after its numbers are right (until then its title is halfway
+# down, or its top bar or composer missing): so pictures are taken until two in
+# a row show the same, eight at most. Only after keyboard(): while the numbers
+# are still wrong, two pictures can be the same and both wrong.
 shotstill(){ local n l; shot $1 "$2"; for n in 1 2 3 4 5 6 7; do
   mv "$2" "$2.last" 2>/dev/null; sleep 2; shot $1 "$2"
   [ -s "$2" ] || { mv "$2.last" "$2" 2>/dev/null; log "${1:0:8} the next picture failed: the one before it kept"; return 0; }
@@ -76,14 +90,6 @@ shotstill(){ local n l; shot $1 "$2"; for n in 1 2 3 4 5 6 7; do
   [ "$l" = moving ] || { log "${1:0:8} can't tell whether the page stands still (${l:-no answer})"; return 0; }
   log "${1:0:8} page still moving as its picture was taken: taking it again"
 done; log "${1:0:8} page never stood still: its last picture kept"; }
-# rightkeys who file: the keyboard was right in that picture: still laid out
-# right after it, and with capitals, as over an empty composer. It can show
-# small letters, and suggestions for the message just sent, well after the
-# composer was emptied: it has missed that the text is gone. Waiting isn't
-# known to help, so it's opened again. Letters it can't tell are left alone.
-rightkeys(){ local l; covered $1 || { log "$1 keyboard gone or laid out wrong as its picture was taken (the page covered by ${c:-?} points)"; return 1; }
-  l=$(limit 60 $E/keyletters "$2" 2>/dev/null); [ "$l" = small ] && { log "$1 keyboard shows small letters over an empty composer"; return 1; }
-  [ "$l" = capital ] || log "$1 keyboard's letters can't be told (${l:-no answer})"; return 0; }
 # picture who sim file last: that side's thread, of a connected pair before
 # and after it; three tries. A keyboard that's wrong costs a try, but not the
 # last one: that picture is kept as it is, and the log says so. "last" is who
@@ -91,12 +97,11 @@ rightkeys(){ local l; covered $1 || { log "$1 keyboard gone or laid out wrong as
 pictured=0
 picture(){ local t; for t in 1 2 3; do
   connected $4 || return 1
-  # b's is the composer's, its keyboard up: a reload closes it. Closed first,
-  # as focus() does nothing to a keyboard that is up already.
-  [ $1 = a ] || { cmd $1 "js:document.querySelector('textarea').blur()"; sleep 2; cmd $1 "js:document.querySelector('textarea').focus()"; sleep 3; keyboard $1; }
+  # b's is the composer's, its keyboard up: a reload closes it.
+  [ $1 = a ] || { focus $1; keyboard $1; }
   shotstill $2 "$3"
   if [ $1 != a ] && ! rightkeys $1 "$3"; then
-    [ $t -lt 3 ] && continue
+    [ $t -lt 3 ] && { reopen $1; continue; }
     log "$1 picture kept as it is, its keyboard wrong"
   fi
   presence $1
@@ -151,8 +156,8 @@ for code in 1 2 3; do
   for try in 1 2 3 4; do lastof a 'text:' | grep -q 'Show a Pairing Code' && break; cmd a 'aria:New Conversation'; waitfor a 'Show a Pairing Code' 8 && break; done
   cmd a 'text:Show a Pairing Code'; waitfor a 'Scan the code|have them scan' 30 && break; log "a pairing code retry $code: $(lastof a 'text:' | cut -c1-80)"
 done
-sleep 2; cmd a 'hash'; sleep 3
-H=$(lastof a 'hash #c=' | sed 's/.*hash //'); log "invite ${H:0:30}"
+# The invite, asked for again until the page has answered (a slow one takes longer than a moment).
+H=; for try in 1 2 3 4 5 6; do sleep 2; cmd a 'hash'; sleep 3; H=$(lastof a 'hash #c=' | sed 's/.*hash //'); [ -n "$H" ] && break; log "a no invite yet, try $try"; done; log "invite ${H:0:30}"
 openwait $B "http://127.0.0.1:8765/index.html?who=b$R$H" b
 create b; sleep 2; onboard b 'Skip|peer-|Pair|Name'
 waitfor b 'Skip|peer-' 120; cmd b 'text:Skip'
