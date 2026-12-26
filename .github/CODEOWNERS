@@ -7,10 +7,13 @@
 
 # Publishing, versions and signing (the workflow's release jobs).
 /tools/convo_ci/ @AttilaTheFun
+/tools/ci/AppleIncRootCertificate.cer @AttilaTheFun
+/tools/ci/attach_release.sh @AttilaTheFun
 /tools/ci/check_mac_icons.sh @AttilaTheFun
 /tools/ci/check_version_line.sh @AttilaTheFun
 /tools/ci/draft_release.sh @AttilaTheFun
 /tools/ci/package_web.sh @AttilaTheFun
+/tools/ci/release_alphas.sh @AttilaTheFun
 /tools/ci/stamp_apps.sh @AttilaTheFun
 /tools/ci/version_from_tags.sh @AttilaTheFun
 /tools/ci/verified.sh @AttilaTheFun

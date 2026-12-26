@@ -116,6 +116,11 @@ say b 'after reopen'; waitfor a 'after reopen' 60; log "a after reopen: $(lastof
 cmd a "js:(()=>{const v=visualViewport,se=document.scrollingElement,ta=document.querySelector('textarea').getBoundingClientRect();const bs=[...document.querySelectorAll('body *')].filter(e=>/after reopen/.test(e.textContent||'')&&!e.children.length);const lb=bs.length?bs[bs.length-1].getBoundingClientRect():null;const vars=[...document.querySelectorAll('[style*=\"--\"]')].map(e=>e.getAttribute('style').match(/--[^;]+/g).join(',')).join(' / ');return JSON.stringify({sy:scrollY,ih:innerHeight,vh:v.height,vt:v.offsetTop,sh:se.scrollHeight,ch:se.clientHeight,ta:[ta.top,ta.bottom],last:lb&&[lb.top,lb.bottom],vars})})()"; sleep 3; log "probe: $(lastof a 'js ')"
 picture a $A $E/web_thread.png b
 log "pictures of a connected pair: $pictured of 2"
+# A second person's call during a call, made up on a's page: End & Accept.
+cmd a 'js:__convoRing(true)'; prompt="not shown"
+waitfor a 'End & Accept' 15 && { sleep 1; shot $A $E/web_call.png; prompt="pictured"; }
+cmd a 'text:Decline'; sleep 2
+log "second call's prompt: $prompt"
 # The peer link can take a retry to come up (the app reconnects after a failed attempt): give it a while before
 # recording it.
 if [ -n "$R" ]; then for i in $(seq 1 45); do lastof a '"m":"ice ' | grep -q 'ice connected' && lastof b '"m":"ice ' | grep -q 'ice connected' && break; sleep 1; done; fi

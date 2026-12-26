@@ -74,7 +74,9 @@ actor NativeWebRTC {
     }
 
     private func observe(_ connection: any CommunicationPeerConnection, peer: String) {
-        events[peer] = Task { [onOpen, onFrame, onState] in
+        // The one reader of this connection's events: each goes to a single
+        // reader, so a second would take some of the messages.
+        events[peer] = Task { [weak self, onOpen, onFrame, onState] in
             for await event in connection.events {
                 switch event {
                 case .dataChannelOpened:
@@ -83,6 +85,8 @@ actor NativeWebRTC {
                     if case let .binary(data) = message { onFrame(peer, data.base64EncodedString()) }
                 case let .connectionStateChanged(state):
                     onState(peer, "\(state)")
+                case .trackAdded(.video, _):
+                    await self?.media[peer]?.remoteVideoAdded()
                 default:
                     break
                 }
@@ -145,12 +149,13 @@ actor NativeWebRTC {
         return sdp
     }
 
-    /// The media lines and their directions, for the log: what each side
-    /// agreed to send and receive.
+    /// The media lines, their directions and the video formats, for the log:
+    /// what each side agreed to send and receive. No addresses, no names.
     private static func logMedia(_ label: String, _ sdp: String) {
         let lines = sdp.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
         let summary = lines.filter {
             $0.hasPrefix("m=") || $0 == "a=sendrecv" || $0 == "a=sendonly" || $0 == "a=recvonly" || $0 == "a=inactive"
+                || ($0.hasPrefix("a=rtpmap:") && $0.hasSuffix("/90000") && !$0.hasSuffix(" rtx/90000"))
         }
         NSLog("Convo %@ media (%d lines): %@", label, lines.count, summary.joined(separator: " | "))
     }
@@ -171,8 +176,9 @@ actor NativeWebRTC {
     /// the removed m-line is settled on the next renegotiation, and the peer's
     /// callEnd frame prompts the symmetric removal on their side.
     func callEnd(peer: String) async {
-        await media[peer]?.end()
-        media[peer] = nil
+        // Taken out first: a call that starts while this one's tracks come
+        // off gets a session of its own, not this one.
+        await media.removeValue(forKey: peer)?.end()
     }
 
     /// The peer's call session, made on first use over the connection; it
@@ -181,7 +187,6 @@ actor NativeWebRTC {
         if let existing = media[peer] { return existing }
         guard let connection = connections[peer] else { return nil }
         let fresh = CallSession(connection: connection, devices: try connector.makeMediaDevices())
-        Task { await fresh.watch() }
         media[peer] = fresh
         return fresh
     }

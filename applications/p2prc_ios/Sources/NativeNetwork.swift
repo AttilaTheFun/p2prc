@@ -52,7 +52,7 @@ final class NativeNetwork: ConvoHost {
     // MARK: - Capabilities
 
     func capabilities(requestID p0: Int32) {
-        complete(p0, true, #"{"scansQR":true,"picksImages":true}"#)
+        complete(p0, true, #"{"scansQR":true,"picksImages":true,"ringsOverEverything":true}"#)
     }
 
     /// The seed signaling servers, from the app's Info.plist (`ConvoSeeds`,

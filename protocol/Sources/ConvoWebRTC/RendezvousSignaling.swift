@@ -32,7 +32,9 @@ public struct RendezvousSignaling: Sendable {
 
     public func receive() async throws -> [Frame] {
         var frames: [Frame] = []
-        while let bytes = try await node.poll(box: inbox) { frames.append(try Frame.fromWire(bytes)) }
+        while let bytes = try await node.poll(box: inbox) {
+            if let frame = try? Frame.fromWire(bytes) { frames.append(frame) }   // one it doesn't know is skipped
+        }
         return frames
     }
 

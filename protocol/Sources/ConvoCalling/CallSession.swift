@@ -25,24 +25,17 @@ public actor CallSession {
     private var remoteViews: [WebRTCVideoView] = []
     private var remoteVideoTracks: [String: WebRTCMediaTrack] = [:]
     private var attached: Set<String> = []
-    private var watcher: Task<Void, Never>?
 
     public init(connection: any CommunicationPeerConnection, devices: any CommunicationMediaDevices) {
         self.connection = connection
         self.devices = devices
     }
 
-    /// Follows the connection's track events so remote video attaches as
-    /// it arrives. Call once.
-    public func watch() {
-        guard watcher == nil else { return }
-        let events = connection.events
-        watcher = Task { [weak self] in
-            for await event in events {
-                if case .trackAdded(let kind, _) = event, kind == .video { await self?.attachRemote() }
-            }
-        }
-    }
+    /// Remote video arrived: it is attached to the views. Whoever reads the
+    /// connection's events says so (`trackAdded`). The session must not read
+    /// them itself: the stream gives each event to one reader alone, so a
+    /// second one takes messages the app then never sees.
+    public func remoteVideoAdded() { attachRemote() }
 
     // MARK: §25.1 caller
 
@@ -57,9 +50,11 @@ public actor CallSession {
         return try await gathered(offer).sdp
     }
 
-    /// The callee's answer arrived.
+    /// The callee's answer arrived. One that takes no video (§25.2) stops
+    /// our camera: nobody would see it.
     public func accept(answer sdp: String) async throws {
         try await connection.setRemoteDescription(CommunicationSessionDescription(kind: .answer, sdp: sdp))
+        if video, !CallFrame.carriesVideo(sdp: sdp) { await stopVideo() }
         state = .active
         attachRemote()
     }
@@ -89,11 +84,17 @@ public actor CallSession {
     /// the other side to do the same; the next negotiation settles it.
     public func end() async {
         if let s = audioSender { try? await connection.removeTrack(s) }
-        if let s = videoSender { try? await connection.removeTrack(s) }
-        audioTrack?.stop(); videoTrack?.stop()
-        for v in localViews { videoTrack?.remove(renderer: v) }
-        audioSender = nil; videoSender = nil; audioTrack = nil; videoTrack = nil
+        audioTrack?.stop()
+        audioSender = nil; audioTrack = nil
+        await stopVideo()
         state = .ended
+    }
+
+    private func stopVideo() async {
+        if let s = videoSender { try? await connection.removeTrack(s) }
+        videoTrack?.stop()
+        for v in localViews { videoTrack?.remove(renderer: v) }
+        videoSender = nil; videoTrack = nil; video = false
     }
 
     // MARK: controls

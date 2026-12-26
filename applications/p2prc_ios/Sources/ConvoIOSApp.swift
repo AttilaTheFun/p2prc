@@ -230,6 +230,7 @@ struct ConvoiOSApp: App {
         let host = NativeNetwork(qr: QRStore.shared)
         ConvoNativeHost.install(host: host)
         VideoCallPresenter.shared.install(host: host)
+        IncomingCallPresenter.shared.install()
         DebugPairing.installIfRequested()
     }
 
@@ -307,6 +308,12 @@ enum DebugPairing {
             if client.debugOpenContact == nil, let first = client.conversations.first {
                 client.debugOpenContact = first.contactID
             }
+        }
+        // CONVO_DEBUG_RING=1: a made-up contact, whose made-up call rings at
+        // 12s, during another: over the details, with those open.
+        if ProcessInfo.processInfo.environment["CONVO_DEBUG_RING"] == "1" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { client.pairWithMadeUpContact() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 12) { client.ringMadeUpCall(during: true) }
         }
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
             MainActor.assumeIsolated {

@@ -143,7 +143,8 @@ public protocol ConvoHost {
     func callStart(requestID: Int32, peer: String, video: Bool)
     /// Applies remote call SDP. If it is an offer, adds our own media
     /// (camera too when `video`) and completes with our answer; if an
-    /// answer, completes with "".
+    /// answer, completes with ""; an answer without `video` stops our camera.
+    /// A host with no video accepts a video offer with audio alone.
     func callApplyRemote(requestID: Int32, peer: String, sdp: String, isOffer: Bool, video: Bool)
     /// Tears the call down: stop capture, drop the tracks.
     func callEnd(peer: String)

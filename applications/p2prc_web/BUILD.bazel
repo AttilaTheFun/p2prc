@@ -73,6 +73,8 @@ static_site(
         "@isomer//wasm/libraries/swift_ui:runtime/dom_renderer.js",
         "@isomer//wasm/libraries/swift_ui:runtime/dom_core.js",
         "@isomer//wasm/libraries/swift_ui:runtime/render_style.js",
+        # What boot.js draws a Map with, imported always (isomer 0.76).
+        "@isomer//wasm/libraries/swift_ui:runtime/map_surface.js",
         "@isomer//wasm/libraries/swift_ui:runtime/react_embed.js",
         "@isomer//wasm/libraries/swift_ui:runtime/raster.js",
         # The SF Symbol → vector table the renderer draws icons from.
