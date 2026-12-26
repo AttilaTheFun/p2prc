@@ -69,7 +69,9 @@ done; log "$1 keyboard still laid out wrong"; return 1; }
 # keyboard's toolbar, its title halfway down), and nothing the page says shows
 # it: so pictures are taken until two in a row show the same, eight at most.
 shotstill(){ local n l; shot $1 "$2"; for n in 1 2 3 4 5 6 7; do
-  mv "$2" "$2.last" 2>/dev/null; sleep 2; shot $1 "$2"; l=$(limit 60 $E/keyletters "$2.last" "$2" 2>/dev/null); rm -f "$2.last"
+  mv "$2" "$2.last" 2>/dev/null; sleep 2; shot $1 "$2"
+  [ -s "$2" ] || { mv "$2.last" "$2" 2>/dev/null; log "${1:0:8} the next picture failed: the one before it kept"; return 0; }
+  l=$(limit 60 $E/keyletters "$2.last" "$2" 2>/dev/null); rm -f "$2.last"
   [ "$l" = still ] && return 0
   [ "$l" = moving ] || { log "${1:0:8} can't tell whether the page stands still (${l:-no answer})"; return 0; }
   log "${1:0:8} page still moving as its picture was taken: taking it again"
