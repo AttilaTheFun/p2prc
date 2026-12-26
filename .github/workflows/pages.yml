@@ -3,8 +3,8 @@
 #
 # The site is not built here. It is the `P2PRC-<version>-web.zip` asset of a
 # GitHub release, made by tools/ci/package_web.sh (a Bazel `-c opt` build of
-# //applications/p2prc_web, stamped with the release's version) in the Build
-# workflow's alpha job, which attaches it to the draft release. Compiled
+# //applications/p2prc_web, stamped with the release's version) in release.yml's
+# job, which attaches it to the draft release. Compiled
 # output never goes into git. As the Playground's pages.yml.
 #
 # On Nimbus' `ci` runner, as isomer's and the Playground's releases deploy theirs (Logan, 2026-12-20: his own
@@ -13,7 +13,7 @@
 # Pages artifact is made here, the plain tar upload-pages-artifact would
 # make, with a CNAME file naming the domain beside index.html.
 #
-# Runs when a release is published (alpha attaches the asset to the draft
+# Runs when a release is published (release.yml attached the asset to the draft
 # before), or by hand for any release that carries one:
 #   gh workflow run pages.yml [-f tag=<tag>]     (no tag: the latest release)
 #
