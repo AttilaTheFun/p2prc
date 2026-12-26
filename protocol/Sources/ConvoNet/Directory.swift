@@ -18,10 +18,15 @@ public struct NetworkCapabilities: Encodable, Equatable, Sendable {
     /// elsewhere the shared UI does.
     public let ringsOverEverything: Bool
 
-    public init(scansQR: Bool, picksImages: Bool = false, ringsOverEverything: Bool = false) {
+    /// Puts a video call's pictures in the place the conversation keeps for
+    /// them (the web page); the Apple apps show it in a window of its own.
+    public let videoInConversation: Bool
+
+    public init(scansQR: Bool, picksImages: Bool = false, ringsOverEverything: Bool = false, videoInConversation: Bool = false) {
         self.scansQR = scansQR
         self.picksImages = picksImages
         self.ringsOverEverything = ringsOverEverything
+        self.videoInConversation = videoInConversation
     }
 
     /// A browser tab.
@@ -30,12 +35,13 @@ public struct NetworkCapabilities: Encodable, Equatable, Sendable {
 
 /// Hosts older than a field answer without it; it reads as false.
 extension NetworkCapabilities: Decodable {
-    private enum CodingKeys: String, CodingKey { case scansQR, picksImages, ringsOverEverything }
+    private enum CodingKeys: String, CodingKey { case scansQR, picksImages, ringsOverEverything, videoInConversation }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.init(scansQR: try c.decodeIfPresent(Bool.self, forKey: .scansQR) ?? false,
                   picksImages: try c.decodeIfPresent(Bool.self, forKey: .picksImages) ?? false,
-                  ringsOverEverything: try c.decodeIfPresent(Bool.self, forKey: .ringsOverEverything) ?? false)
+                  ringsOverEverything: try c.decodeIfPresent(Bool.self, forKey: .ringsOverEverything) ?? false,
+                  videoInConversation: try c.decodeIfPresent(Bool.self, forKey: .videoInConversation) ?? false)
     }
 }
 

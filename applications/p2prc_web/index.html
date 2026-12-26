@@ -72,22 +72,53 @@
     const remoteAudio = document.createElement("audio");
     remoteAudio.autoplay = true;
     document.body.appendChild(remoteAudio);
-    // A video call: the peer large, ourselves small in its corner, floating
-    // over the page (the page positions DOM over the canvas, as the QR once
-    // was). Shown while either side's video is flowing.
+    // A video call: the peer large, ourselves small in its corner. Shown
+    // while either side's video is flowing, on the place its conversation
+    // keeps for it (ChatScreen's "call-video"); with that not on screen (the
+    // inbox, another conversation), small, clear of any message field. In that
+    // place's own element, so a sheet or an alert covers it as it does the
+    // conversation.
     const videoPanel = document.createElement("div");
-    videoPanel.style.cssText = "position:fixed;right:16px;bottom:16px;width:320px;height:240px;display:none;"
-      + "border-radius:14px;overflow:hidden;background:#000;box-shadow:0 8px 32px rgba(0,0,0,.45);z-index:20";
+    videoPanel.style.cssText = "position:fixed;display:none;pointer-events:none;border-radius:14px;overflow:hidden;"
+      // The ring: an edge that shows on a dark page too.
+      + "background:#000;box-shadow:0 0 0 1px rgba(142,142,147,.6),0 8px 32px rgba(0,0,0,.35);z-index:10";
     const remoteVideo = document.createElement("video");
     remoteVideo.autoplay = true; remoteVideo.playsInline = true;
-    remoteVideo.style.cssText = "width:100%;height:100%;object-fit:cover;background:#000";
+    remoteVideo.style.cssText = "display:block;width:100%;height:100%;object-fit:contain;background:#000";
     const localVideo = document.createElement("video");
     localVideo.autoplay = true; localVideo.muted = true; localVideo.playsInline = true;
-    localVideo.style.cssText = "position:absolute;right:8px;bottom:8px;width:96px;height:72px;object-fit:cover;"
-      + "border-radius:8px;background:#222";
-    videoPanel.appendChild(remoteVideo); videoPanel.appendChild(localVideo);
+    localVideo.style.cssText = "display:block;width:100%;height:100%;object-fit:cover";
+    // Rounded by a box of its own: a browser may drop a video's own corners.
+    const localBox = document.createElement("div");
+    localBox.style.cssText = "position:absolute;right:8px;bottom:8px;width:28%;max-width:112px;aspect-ratio:4/3;"
+      + "border-radius:8px;overflow:hidden;isolation:isolate;background:#222;box-shadow:0 0 0 1px rgba(142,142,147,.6)";
+    localBox.appendChild(localVideo);
+    videoPanel.appendChild(remoteVideo); videoPanel.appendChild(localBox);
     document.body.appendChild(videoPanel);
-    const showVideo = (on) => { videoPanel.style.display = on ? "block" : "none"; };
+    let videoPlaced = null;
+    // Follows the conversation's place, looked for each frame while there is video.
+    const placeVideo = () => {
+      if (videoPanel.style.display === "none") return;
+      let place = null;
+      for (const el of document.querySelectorAll('[data-testid="call-video"]')) {
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= innerWidth + 1) place = el;
+      }
+      const at = place ? "place" : innerWidth < 700 ? "phone" : "wide";
+      if (at === videoPlaced && videoPanel.parentElement === (place || document.body)) return;
+      videoPlaced = at;
+      Object.assign(videoPanel.style, { left: "auto", right: "auto", top: "auto", bottom: "auto", width: "", height: "" }, {
+        place: { position: "absolute", left: "0", top: "0", width: "100%", height: "100%" },
+        phone: { position: "fixed", right: "12px", top: "calc(env(safe-area-inset-top, 0px) + 64px)", width: "132px", height: "99px" },
+        wide: { position: "fixed", left: "16px", bottom: "16px", width: "200px", height: "150px" },
+      }[at]);
+      if (videoPanel.parentElement === (place || document.body)) return;
+      if (place && getComputedStyle(place).position === "static") place.style.position = "relative";
+      (place || document.body).appendChild(videoPanel);
+      // A moved video pauses.
+      for (const video of [remoteVideo, localVideo]) if (video.srcObject) video.play().catch(() => {});
+    };
+    const showVideo = (on) => { videoPanel.style.display = on ? "block" : "none"; placeVideo(); };
     const openingHash = location.hash;   // captured before we ever rewrite it
 
     // Secrets at rest: a non-extractable AES-GCM key kept in IndexedDB wraps
@@ -444,7 +475,7 @@
       // honestly about what it can do.
       capabilities(requestID) {
         // A tab pairs by opening the link; it cannot scan a code.
-        done(requestID, true, JSON.stringify({ scansQR: false, picksImages: true }));
+        done(requestID, true, JSON.stringify({ scansQR: false, picksImages: true, videoInConversation: true }));
       },
       // The seed signaling servers, from the page's own markup
       // (<meta name="convo-seeds" content="https://node-1.p2prc.org,https://node-2.p2prc.org,https://node-3.p2prc.org">): configuration, not code.
@@ -640,7 +671,7 @@
       // idle frame costs a tree walk and no DOM work.
       // A steady frame loop for animation and text input while visible; the
       // per-event render above is what keeps a backgrounded tab correct.
-      (function frame() { render(); requestAnimationFrame(frame); })();
+      (function frame() { render(); placeVideo(); requestAnimationFrame(frame); })();
     }).catch((error) => {
       console.error(error);
       const pre = document.createElement("pre");

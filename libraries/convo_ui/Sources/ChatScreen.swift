@@ -29,6 +29,8 @@ public struct ChatScreen: View {
     @State private var compactColumn: NavigationSplitViewColumn = .sidebar
     /// The Mac's window has no room for the details beside a conversation.
     @State private var narrow = false
+    /// The conversation's height, for its video's share of it.
+    @State private var threadHeight: CGFloat = 0
 
     public init() {}
 
@@ -276,6 +278,23 @@ public struct ChatScreen: View {
             onTitleTap: { client.toggleDetails() },
             onReact: { item, emoji in client.react(to: item.id, emoji: emoji, in: convo) }
         )
+        // A video call's place, at the top: the messages scroll under it and
+        // the message field stays clear. The page puts the pictures on it.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if client.capabilities.videoInConversation, convo.callVideo, convo.callState.holdsLine {
+                RoundedRectangle(cornerRadius: 14)
+                    .fill(Color.black)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: max(110, min(compact ? 240 : 320, threadHeight * 0.4)))
+                    .accessibilityIdentifier("call-video")
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 6)
+                    // Clear of the bar: Isomer's page puts a top inset at the
+                    // screen's top, under its bar.
+                    .padding(.top, 94)
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { threadHeight = $0 }
         .toolbar {
             // Top right, on a phone only: the call menu. Wider layouts keep
             // the call in the details pane, so the bar's items never shift
