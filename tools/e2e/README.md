@@ -11,7 +11,8 @@ devices that pair, message and reopen.
   probe records the keyboard layout. It logs to `out/pair.log` and writes
   screenshots to `out/`.
 - `keyletters.swift` tells `run_pair.sh` whether the keyboard in a picture
-  shows capitals; if not, the keyboard is opened again.
+  shows capitals (if not, the keyboard is opened again), and whether the page
+  stood still between two pictures (if not, another is taken).
 - `run_android_thread.sh`: one simulator runs the web side. The Android
   emulator joins through the invite, opens the thread at its end and
   receives messages while it's open. It logs to `out/emu/thread.log`, with

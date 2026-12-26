@@ -50,13 +50,30 @@ done; log "not connected after 2 minutes (a's dot: $a, b's dot: $b, $1: $(lastof
 # sits behind the keys and the page's composer under their toolbar. The page is
 # then covered by 230 points, not 330 (measured on the iPhone 18 Pro, iOS 27.2;
 # 280 lies between them, and a phone with a shorter keyboard needs its own); the
-# keyboard is closed and opened again until it's right, six tries at most.
+# keyboard is closed and opened again until it's right, six tries at most. It
+# can also take well over 6 seconds to come up the first time (0 points, or
+# something between, until then): closing it then only starts it over, so a try
+# waits for it, up to 8 readings, and ends sooner only when it stands still at
+# a wrong height.
 covered(){ asked=$((asked+1)); c=; cmd $1 "js:'covered $asked '+Math.round(innerHeight-visualViewport.height)"; for i in 1 2 3 4 5 6 7 8; do sleep 1; c=$(lastof $1 '"m":"js covered '"$asked " | sed 's/.* //'); [ -n "$c" ] && break; done; [ "${c:-0}" -ge 280 ]; }
-keyboard(){ local t; for t in 1 2 3 4 5 6; do
-  covered $1 && return 0
-  log "$1 keyboard laid out wrong (the page covered by ${c:-?} points): opening it again, try $t"
-  cmd $1 "js:document.querySelector('textarea').blur()"; sleep 4; cmd $1 "js:document.querySelector('textarea').focus()"; sleep 6
+keyboard(){ local t n last; for t in 1 2 3 4 5 6; do
+  last=; for n in 1 2 3 4 5 6 7 8; do
+    covered $1 && return 0
+    [ "${c:-0}" -gt 100 ] && [ "$c" = "$last" ] && break; last=$c; sleep 1
+  done
+  log "$1 keyboard laid out wrong or not up (the page covered by ${c:-?} points): opening it again, try $t"
+  cmd $1 "js:document.querySelector('textarea').blur()"; sleep 4; cmd $1 "js:document.querySelector('textarea').focus()"; sleep 3
 done; log "$1 keyboard still laid out wrong"; return 1; }
+# shotstill sim file: a picture of a page that stands still. After the keyboard
+# is up the page can go on moving for some seconds (its composer still under the
+# keyboard's toolbar, its title halfway down), and nothing the page says shows
+# it: so pictures are taken until two in a row show the same, eight at most.
+shotstill(){ local n l; shot $1 "$2"; for n in 1 2 3 4 5 6 7; do
+  mv "$2" "$2.last" 2>/dev/null; sleep 2; shot $1 "$2"; l=$(limit 60 $E/keyletters "$2.last" "$2" 2>/dev/null); rm -f "$2.last"
+  [ "$l" = still ] && return 0
+  [ "$l" = moving ] || { log "${1:0:8} can't tell whether the page stands still (${l:-no answer})"; return 0; }
+  log "${1:0:8} page still moving as its picture was taken: taking it again"
+done; log "${1:0:8} page never stood still: its last picture kept"; }
 # rightkeys who file: the keyboard was right in that picture: still laid out
 # right after it, and with capitals, as over an empty composer. It can show
 # small letters, and suggestions for the message just sent, well after the
@@ -74,8 +91,8 @@ picture(){ local t; for t in 1 2 3; do
   connected $4 || return 1
   # b's is the composer's, its keyboard up: a reload closes it. Closed first,
   # as focus() does nothing to a keyboard that is up already.
-  [ $1 = a ] || { cmd $1 "js:document.querySelector('textarea').blur()"; sleep 2; cmd $1 "js:document.querySelector('textarea').focus()"; sleep 6; keyboard $1; }
-  shot $2 "$3"
+  [ $1 = a ] || { cmd $1 "js:document.querySelector('textarea').blur()"; sleep 2; cmd $1 "js:document.querySelector('textarea').focus()"; sleep 3; keyboard $1; }
+  shotstill $2 "$3"
   if [ $1 != a ] && ! rightkeys $1 "$3"; then
     [ $t -lt 3 ] && continue
     log "$1 picture kept as it is, its keyboard wrong"
@@ -96,7 +113,8 @@ create(){ waitfor $1 'Create a new identity' 60; for t in 1 2 3 4; do cmd $1 'te
 # times and starts there): its row tapped until the thread is drawn.
 inthread(){ for t in 1 2 3; do lastof $1 'text:' | grep -q '^text: peer-' && return 0; log "$1 at the inbox: opening the conversation again"; cmd $1 'row'; waitfor $1 '^text: peer-' 8 && return 0; done; return 1; }
 onboard(){ for t in 1 2 3 4; do if lastof $1 'text:' | grep -q 'Create a new identity'; then log "$1 back at the start (the page reloaded): creating again"; create $1; sleep 2; fi; cmd $1 'toggled'; sleep 2; lastof $1 '"m":"toggled ' | grep -q 'toggled true' || cmd $1 'toggle'; sleep 2; cmd $1 'text:Continue'; waitfor $1 "$2" 20 && return 0; log "$1 onboarding retry $t (switch: $(lastof $1 '"m":"toggled ' | sed 's/.*toggled //'))"; done; return 1; }
-# Tells a keyboard's capitals from small letters (keyletters.swift); without it the pictures aren't checked for that.
+# Tells a keyboard's capitals from small letters, and a page that moves from one that stands still (keyletters.swift);
+# without it the pictures aren't checked for either.
 rm -f $E/keyletters; limit 300 xcrun swiftc -O $HERE/keyletters.swift -o $E/keyletters >&2 || echo "run_pair: keyletters.swift didn't build" >&2
 # The built site, by the execution root (CI's Bazel makes no bazel-out link in the checkout).
 W=$(cd "$ROOT" && echo "$(bazel info execution_root 2>/dev/null)/$(bazel cquery --output=files //applications/p2prc_web 2>/dev/null | head -1)")
