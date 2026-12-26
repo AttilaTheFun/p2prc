@@ -17,6 +17,23 @@ public enum CallFrame: Sendable, Equatable {
     /// negotiation, the data channel stays.
     case end
 
+    /// Whether a call's SDP takes video at all: a video line that is neither
+    /// rejected (port 0) nor `inactive`. A callee without video answers a
+    /// video offer so, and the call goes on with audio alone (§25.2).
+    public static func carriesVideo(sdp: String) -> Bool {
+        var inVideo = false, live = false
+        for line in sdp.split(whereSeparator: \.isNewline) {
+            if line.hasPrefix("m=") {
+                if live { return true }
+                inVideo = line.hasPrefix("m=video ")
+                live = inVideo && !line.hasPrefix("m=video 0 ")
+            } else if inVideo, line == "a=inactive" {
+                live = false
+            }
+        }
+        return live
+    }
+
     public var wire: [UInt8] {
         var w = BorshWriter()
         switch self {

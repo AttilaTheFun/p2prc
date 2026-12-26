@@ -38,11 +38,15 @@ import org.webrtc.DataChannel
 import org.webrtc.IceCandidate
 import org.webrtc.MediaConstraints
 import org.webrtc.MediaStream
+import org.webrtc.MediaStreamTrack
 import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
 import org.webrtc.RtpSender
+import org.webrtc.RtpTransceiver
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
+import org.webrtc.SoftwareVideoDecoderFactory
+import org.webrtc.SoftwareVideoEncoderFactory
 import org.webrtc.audio.JavaAudioDeviceModule
 
 object ConvoAndroidServices {
@@ -85,7 +89,11 @@ object ConvoAndroidServices {
     // --- WebRTC ------------------------------------------------------------
 
     private var factory: PeerConnectionFactory? = null
-    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    // Every call into libwebrtc is made on this one thread, in order. They
+    // wait for its own threads (stopping the microphone can take seconds),
+    // which the app's main thread must not.
+    private val handler = android.os.Handler(android.os.HandlerThread("convo-rtc").apply { start() }.looper)
+    private fun rtc(work: () -> Unit) { handler.post(work) }
     private data class IceEntry(val urls: List<String>, val username: String?, val credential: String?)
     private var iceServers = listOf(IceEntry(listOf("stun:stun.l.google.com:19302"), null, null))
 
@@ -107,6 +115,10 @@ object ConvoAndroidServices {
         )
         val built = PeerConnectionFactory.builder()
             .setAudioDeviceModule(JavaAudioDeviceModule.builder(app).createAudioDeviceModule())
+            // Not used (calls here are audio), but without any video codec
+            // libwebrtc aborts the app on a video call's offer (#71).
+            .setVideoEncoderFactory(SoftwareVideoEncoderFactory())
+            .setVideoDecoderFactory(SoftwareVideoDecoderFactory())
             .createPeerConnectionFactory()
         factory = built
         return built
@@ -276,7 +288,7 @@ object ConvoAndroidServices {
 
         SwiftUIBridge.installConvoHost(object : ConvoHost {
             // MARK: transport
-            override fun createOffer(requestID: Int, peer: String) {
+            override fun createOffer(requestID: Int, peer: String) = rtc {
                 try {
                     val entry = newConnection(app, peer)
                     wire(peer, entry.pc.createDataChannel("convo", DataChannel.Init().apply { ordered = true }))
@@ -293,7 +305,7 @@ object ConvoAndroidServices {
                 }
             }
 
-            override fun acceptOffer(requestID: Int, peer: String, blob: String) {
+            override fun acceptOffer(requestID: Int, peer: String, blob: String) = rtc {
                 try {
                     val entry = newConnection(app, peer)
                     val remote = SessionDescription(SessionDescription.Type.OFFER, blob)
@@ -312,10 +324,10 @@ object ConvoAndroidServices {
                 }
             }
 
-            override fun acceptAnswer(requestID: Int, peer: String, blob: String) {
+            override fun acceptAnswer(requestID: Int, peer: String, blob: String) = rtc {
                 try {
                     val entry = synchronized(conns) { conns[peer] }
-                    if (entry == null) { complete(requestID, false, "no connection"); return }
+                    if (entry == null) { complete(requestID, false, "no connection"); return@rtc }
                     val remote = SessionDescription(SessionDescription.Type.ANSWER, blob)
                     sdpSet({ o -> entry.pc.setRemoteDescription(o, remote) }, {
                         android.util.Log.w(TAG, "acceptAnswer setRemote failed: " + it)
@@ -329,16 +341,16 @@ object ConvoAndroidServices {
                 }
             }
 
-            override fun sendFrame(peer: String, text: String) {
-                val channel = synchronized(conns) { conns[peer] }?.channel ?: return
-                if (channel.state() != DataChannel.State.OPEN) return
+            override fun sendFrame(peer: String, text: String) = rtc {
+                val channel = synchronized(conns) { conns[peer] }?.channel ?: return@rtc
+                if (channel.state() != DataChannel.State.OPEN) return@rtc
                 val bytes = android.util.Base64.decode(text, android.util.Base64.NO_WRAP)
                 channel.send(DataChannel.Buffer(ByteBuffer.wrap(bytes), true))
             }
 
-            override fun closeConnection(peer: String) = closeEntry(peer)
+            override fun closeConnection(peer: String) = rtc { closeEntry(peer) }
 
-            override fun setIceServers(json: String) {
+            override fun setIceServers(json: String) = rtc {
                 try {
                     // Entries are { urls, username?, credential? }: STUN bare,
                     // TURN with the credentials a relay minted for us.
@@ -362,12 +374,14 @@ object ConvoAndroidServices {
             // MARK: calls — audio on the same pc, renegotiated over the
             // channel. Raw SDP both ways (it rides the encrypted channel,
             // not a QR, so it needs no packing).
-            // `video` is accepted and ignored: Android calls are audio until
-            // the camera and a renderer are wired (TODO.md).
-            override fun callStart(requestID: Int, peer: String, video: Boolean) {
+            // `video` is ignored: Android calls are audio until the camera and
+            // a renderer are wired (TODO.md). An offer of ours has no video
+            // line, an answer says "inactive" on theirs, and the client on
+            // either side reads there that the call is audio alone.
+            override fun callStart(requestID: Int, peer: String, video: Boolean) = rtc {
                 try {
                     val entry = synchronized(conns) { conns[peer] }
-                    if (entry == null) { complete(requestID, false, ""); return }
+                    if (entry == null) { complete(requestID, false, ""); return@rtc }
                     addLocalAudio(entry)
                     sdpCreate({ o, c -> entry.pc.createOffer(o, c) }, { complete(requestID, false, "") }) { offer ->
                         sdpSet({ o -> entry.pc.setLocalDescription(o, offer) }, { complete(requestID, false, "") }) {
@@ -381,14 +395,17 @@ object ConvoAndroidServices {
                 }
             }
 
-            override fun callApplyRemote(requestID: Int, peer: String, sdp: String, isOffer: Boolean, video: Boolean) {
+            override fun callApplyRemote(requestID: Int, peer: String, sdp: String, isOffer: Boolean, video: Boolean) = rtc {
                 try {
                     val entry = synchronized(conns) { conns[peer] }
-                    if (entry == null) { complete(requestID, false, ""); return }
+                    if (entry == null) { complete(requestID, false, ""); return@rtc }
                     if (isOffer) addLocalAudio(entry)
                     val type = if (isOffer) SessionDescription.Type.OFFER else SessionDescription.Type.ANSWER
                     sdpSet({ o -> entry.pc.setRemoteDescription(o, SessionDescription(type, sdp)) }, { complete(requestID, false, "") }) {
                         if (!isOffer) { complete(requestID, true, ""); return@sdpSet }
+                        for (line in entry.pc.transceivers) {
+                            if (line.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO) line.setDirection(RtpTransceiver.RtpTransceiverDirection.INACTIVE)
+                        }
                         sdpCreate({ o, c -> entry.pc.createAnswer(o, c) }, { complete(requestID, false, "") }) { answer ->
                             sdpSet({ o -> entry.pc.setLocalDescription(o, answer) }, { complete(requestID, false, "") }) {
                                 awaitGathered(entry) {
@@ -402,8 +419,8 @@ object ConvoAndroidServices {
                 }
             }
 
-            override fun callEnd(peer: String) {
-                val entry = synchronized(conns) { conns[peer] } ?: return
+            override fun callEnd(peer: String) = rtc {
+                val entry = synchronized(conns) { conns[peer] } ?: return@rtc
                 entry.audioTrack?.setEnabled(false)
                 for (sender in entry.audioSenders) {
                     try { entry.pc.removeTrack(sender) } catch (_: Exception) {}

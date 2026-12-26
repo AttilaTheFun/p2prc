@@ -2208,6 +2208,7 @@ public final class Client {
     private func linkDown(_ convo: Conversation) {
         convo.channelOpen = false
         if convo.callState != .none {
+            if convo.callState == .active { convo.callNote = "" }
             convo.callState = .none
             convo.callVideo = false
             host?.callEnd(peer: convo.transportID)
@@ -2482,8 +2483,18 @@ public final class Client {
                 self.touch()
                 return
             }
+            // A device that has no video yet (Android) offers audio alone.
+            let video = video && CallFrame.carriesVideo(sdp: sdp)
+            if convo.callVideo, !video { self.audioOnly(convo, "This device has no video calls yet: audio only") }
             self.sendCall(.offer(sdp: sdp, video: video), in: convo)
         }, { host.callStart(requestID: $0, peer: convo.transportID, video: video) })
+    }
+
+    /// A video call that goes on without video, and why, for the footer.
+    private func audioOnly(_ convo: Conversation, _ why: String) {
+        convo.callVideo = false
+        convo.callNote = why
+        touch()
     }
 
     private func handleCallOffer(_ sdp: String, video: Bool, in convo: Conversation) {
@@ -2517,6 +2528,7 @@ public final class Client {
     public func hangUp(in convo: Conversation) {
         guard let host, convo.callState != .none else { return }
         status = "hung up"
+        if convo.callState == .active { convo.callNote = "" }
         convo.callState = .none
         convo.callVideo = false
         touch()
@@ -2526,6 +2538,7 @@ public final class Client {
 
     private func applyRemoteCall(sdp: String, isOffer: Bool, in convo: Conversation) {
         guard let host else { return }
+        if !isOffer, convo.callVideo, !CallFrame.carriesVideo(sdp: sdp) { audioOnly(convo, "They have no video: audio only") }
         ConvoServices.request({ [weak self] ok, answer in
             guard let self else { return }
             guard ok else {
@@ -2540,7 +2553,10 @@ public final class Client {
                 self.sendCall(.end, in: convo)
                 return
             }
-            if isOffer, !answer.isEmpty { self.sendCall(.answer(sdp: answer), in: convo) }
+            if isOffer, !answer.isEmpty {
+                if convo.callVideo, !CallFrame.carriesVideo(sdp: answer) { self.audioOnly(convo, "This device has no video calls yet: audio only") }
+                self.sendCall(.answer(sdp: answer), in: convo)
+            }
             convo.callState = .active
             self.touch()
         }, { host.callApplyRemote(requestID: $0, peer: convo.transportID, sdp: sdp, isOffer: isOffer, video: convo.callVideo) })
@@ -2555,6 +2571,7 @@ public final class Client {
         guard convo.callState != .none else { return }
         status = "they ended the call"
         if convo.callState == .outgoingRinging { convo.callNote = "They couldn't join the call" }
+        if convo.callState == .active { convo.callNote = "" }
         convo.callState = .none
         convo.callVideo = false
         touch()
