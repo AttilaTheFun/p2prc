@@ -15,6 +15,13 @@ alias(
     actual = "@swiftpkg_build_tools//:sign",
 )
 
+# build_tools' `release`, whose `attach` puts a draft's files on it, builds.json
+# last.
+alias(
+    name = "release",
+    actual = "@swiftpkg_build_tools//:release",
+)
+
 # What `sign apple` runs (MODULE.bazel's signing tools): rcodesign, and
 # rules_applecross's dmg for a Mac app's disk image.
 alias(

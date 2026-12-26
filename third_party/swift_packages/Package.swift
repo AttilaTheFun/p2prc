@@ -32,8 +32,9 @@ let package = Package(
         // Arguments for the repo's own tools (tools/convo_ci).
         .package(url: "https://github.com/apple/swift-argument-parser", exact: "1.8.2"),
         // build_tools: CI's shared tools (`sign`, for the Apple and Android
-        // apps), built here and run by the alpha and release jobs.
-        .package(url: "https://github.com/AttilaTheFun/build_tools.git", exact: "0.11.5"),
+        // apps, and `release`, a draft's files attached), built here and run
+        // by the release job.
+        .package(url: "https://github.com/AttilaTheFun/build_tools.git", exact: "0.15.0"),
         // The protocol, its node and clients: this repository's protocol/
         // (its package identity "protocol", from the folder's name).
         .package(path: "../../protocol"),
