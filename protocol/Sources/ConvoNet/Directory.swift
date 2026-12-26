@@ -14,7 +14,15 @@ public struct NetworkCapabilities: Encodable, Equatable, Sendable {
     /// Can offer a picture to send (a photo picker, a file chooser).
     public let picksImages: Bool
 
-    public init(scansQR: Bool, picksImages: Bool = false) { self.scansQR = scansQR; self.picksImages = picksImages }
+    /// Shows an incoming call itself, over anything open (the Apple apps);
+    /// elsewhere the shared UI does.
+    public let ringsOverEverything: Bool
+
+    public init(scansQR: Bool, picksImages: Bool = false, ringsOverEverything: Bool = false) {
+        self.scansQR = scansQR
+        self.picksImages = picksImages
+        self.ringsOverEverything = ringsOverEverything
+    }
 
     /// A browser tab.
     public static let browser = NetworkCapabilities(scansQR: false)
@@ -22,11 +30,12 @@ public struct NetworkCapabilities: Encodable, Equatable, Sendable {
 
 /// Hosts older than a field answer without it; it reads as false.
 extension NetworkCapabilities: Decodable {
-    private enum CodingKeys: String, CodingKey { case scansQR, picksImages }
+    private enum CodingKeys: String, CodingKey { case scansQR, picksImages, ringsOverEverything }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.init(scansQR: try c.decodeIfPresent(Bool.self, forKey: .scansQR) ?? false,
-                  picksImages: try c.decodeIfPresent(Bool.self, forKey: .picksImages) ?? false)
+                  picksImages: try c.decodeIfPresent(Bool.self, forKey: .picksImages) ?? false,
+                  ringsOverEverything: try c.decodeIfPresent(Bool.self, forKey: .ringsOverEverything) ?? false)
     }
 }
 

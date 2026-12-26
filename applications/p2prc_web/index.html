@@ -222,11 +222,24 @@
       dc.onclose = () => emit("state", peer + " closed");
     }
 
+    // The page's one picture and sound, cleared of what is this
+    // connection's; another person's call may be using them.
+    function clearMedia(entry) {
+      let cleared = false;
+      for (const element of [remoteAudio, remoteVideo, localVideo]) {
+        if (!element.srcObject || !entry.shown.has(element.srcObject)) continue;
+        element.srcObject = null;
+        cleared = true;
+      }
+      entry.shown.clear();
+      if (cleared) showVideo(!!(remoteVideo.srcObject || localVideo.srcObject));
+    }
     function closeEntry(peer) {
       const entry = conns.get(peer);
       if (!entry) return;
       conns.delete(peer);
       if (entry.localStream) for (const t of entry.localStream.getTracks()) t.stop();
+      clearMedia(entry);
       if (entry.channel) { try { entry.channel.close(); } catch (e) {} }
       try { entry.pc.close(); } catch (e) {}
     }
@@ -234,11 +247,13 @@
     function newConnection(peer) {
       closeEntry(peer);
       const pc = new RTCPeerConnection({ iceServers: STUN });
-      conns.set(peer, { pc, channel: null, localStream: null });
+      const entry = { pc, channel: null, localStream: null, shown: new Set() };
+      conns.set(peer, entry);
       pc.onconnectionstatechange = () => emit("state", peer + " " + pc.connectionState);
       pc.ondatachannel = (e) => wire(peer, e.channel);
       pc.ontrack = (e) => {
         const stream = e.streams[0] || new MediaStream([e.track]);
+        entry.shown.add(stream);
         if (e.track.kind === "video") { remoteVideo.srcObject = stream; showVideo(true); }
         else { remoteAudio.srcObject = stream; }
       };
@@ -266,6 +281,9 @@
         setTimeout(() => emit("state", peer + " connected"), 3000);
       }
     };
+    // A made-up call from the first contact, `during` another one: for the
+    // picture of its prompt. Nobody is there, and nothing is sent.
+    window.__convoRing = (during) => { emit("ring", during ? "during" : ""); return true; };
     window.__convoState = () => Object.fromEntries(
       [...conns].map(([peer, e]) => [peer, {
         pc: e.pc.connectionState, ice: e.pc.iceConnectionState,
@@ -349,7 +367,7 @@
           if (!entry) return done(requestID, false, "");
           entry.localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: !!video });
           for (const track of entry.localStream.getTracks()) entry.pc.addTrack(track, entry.localStream);
-          if (video) { localVideo.srcObject = entry.localStream; showVideo(true); }
+          if (video) { entry.shown.add(entry.localStream); localVideo.srcObject = entry.localStream; showVideo(true); }
           const offer = await entry.pc.createOffer();
           await entry.pc.setLocalDescription(offer);
           await gathered(entry.pc);
@@ -363,7 +381,7 @@
           if (isOffer && !entry.localStream) {
             entry.localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: !!video });
             for (const track of entry.localStream.getTracks()) entry.pc.addTrack(track, entry.localStream);
-            if (video) { localVideo.srcObject = entry.localStream; showVideo(true); }
+            if (video) { entry.shown.add(entry.localStream); localVideo.srcObject = entry.localStream; showVideo(true); }
           }
           await entry.pc.setRemoteDescription({ type: isOffer ? "offer" : "answer", sdp });
           // They take no video: our camera goes off, the call goes on.
@@ -391,10 +409,7 @@
         for (const sender of entry.pc.getSenders()) {
           if (sender.track) { try { entry.pc.removeTrack(sender); } catch (e) {} }
         }
-        remoteAudio.srcObject = null;
-        remoteVideo.srcObject = null;
-        localVideo.srcObject = null;
-        showVideo(false);
+        clearMedia(entry);
       },
       // A full store throws, which must not end the client's own call.
       save(key, value) { try { localStorage.setItem(scoped(key), value); } catch (e) { console.warn("[convo] not saved:", key.split(":")[0], e.name); } },

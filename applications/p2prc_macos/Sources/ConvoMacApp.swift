@@ -54,6 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // finds a networking stack.
         ConvoNativeHost.install(host: host)
         VideoCallPresenter.shared.install(host: host)
+        IncomingCallPresenter.shared.install()
         Client.shared.startIfNeeded()
         installTitlebarAccessory()
         installDebugPairing()
@@ -126,6 +127,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             reason: "CONVO_DEBUG_PAIRING end-to-end test"
         )
         let client = Client.shared
+        let ring = ProcessInfo.processInfo.environment["CONVO_DEBUG_RING"]
         print("DEBUG pairing hook armed")
 
         // One observer over the client: each published value is printed
@@ -160,7 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 print("DEBUG conv \(convo.id.prefix(8)) connected=\(convo.connected) "
                     + "call=\(convo.callState) msgs=\(convo.messages.count) last=\(last) "
                     + "states=\(convo.messages.map(\.state)) chain=\(convo.chainStatus)")
-                if case .incomingRinging = convo.callState {
+                if ring == nil, case .incomingRinging = convo.callState {
                     print("DEBUG accepting call")
                     DispatchQueue.main.async { client.acceptCall(in: convo) }
                 }
@@ -208,6 +210,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if details == "1" { client.setDetails(false) }
                 print("DEBUG window: \(Int(window?.frame.width ?? 0))")
                 if window?.occlusionState.contains(.visible) == true { print("DEBUG window visible") }
+            }
+        }
+        // CONVO_DEBUG_RING=<over>: at 12s the app is put in that state, at 14s
+        // a made-up call rings, at 16s it says whether the call is the front
+        // window where it is shown (what `convo_ci ring-over` reads). "call":
+        // during another call, made up too. CONVO_DEBUG_PICTURE=<file>: the
+        // call's window is drawn there.
+        if let ring {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 14) { client.ringMadeUpCall(during: ring == "call") }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 16) {
+                let panel = IncomingCallPresenter.shared.window
+                let front = panel.map {
+                    NSWindow.windowNumber(at: NSPoint(x: $0.frame.midX, y: $0.frame.midY), belowWindowWithWindowNumber: 0) == $0.windowNumber
+                } ?? false
+                let chat = window()
+                print("DEBUG ring over \(ring): \(front ? "in front" : "not seen") "
+                    + "(sheet \(chat?.attachedSheet != nil), minimised \(NSApp.windows.contains(where: \.isMiniaturized)), "
+                    + "chat \(chat != nil), active \(NSApp.isActive), modal \(NSApp.modalWindow != nil), "
+                    + "keyboard \(panel?.isKeyWindow ?? false))")
+                if let file = ProcessInfo.processInfo.environment["CONVO_DEBUG_PICTURE"], let view = panel?.contentView?.superview,
+                   let picture = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                    view.cacheDisplay(in: view.bounds, to: picture)
+                    try? picture.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: file))
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 12) {
+                switch ring {
+                case "minimised": window()?.miniaturize(nil)
+                case "closed": window()?.close()
+                case "background": NSApp.hide(nil)
+                case "settings":
+                    if let menu = NSApp.mainMenu?.items.first?.submenu, let at = menu.items.firstIndex(where: { $0.keyEquivalent == "," }) {
+                        menu.performActionForItem(at: at)
+                    }
+                // Both hold their caller until they are answered: from the run
+                // loop, as a click would, so the main queue goes on.
+                case "alert": RunLoop.main.perform { MainActor.assumeIsolated { _ = NSAlert().runModal() } }
+                case "menu": RunLoop.main.perform { MainActor.assumeIsolated { _ = NSMenu.sample.popUp(positioning: nil, at: NSPoint(x: 600, y: 600), in: nil) } }
+                default: break
+                }
             }
         }
         // Open an existing conversation if no pairing names a new one, so a
@@ -265,6 +307,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+}
+
+private extension NSMenu {
+    /// A menu for `CONVO_DEBUG_RING=menu`.
+    static var sample: NSMenu {
+        let menu = NSMenu()
+        for title in ["One", "Two", "Three"] { menu.addItem(withTitle: title, action: nil, keyEquivalent: "") }
+        return menu
+    }
 }
 
 #endif

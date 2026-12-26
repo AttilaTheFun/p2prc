@@ -175,8 +175,9 @@ actor NativeWebRTC {
     /// the removed m-line is settled on the next renegotiation, and the peer's
     /// callEnd frame prompts the symmetric removal on their side.
     func callEnd(peer: String) async {
-        await media[peer]?.end()
-        media[peer] = nil
+        // Taken out first: a call that starts while this one's tracks come
+        // off gets a session of its own, not this one.
+        await media.removeValue(forKey: peer)?.end()
     }
 
     /// The peer's call session, made on first use over the connection; it
