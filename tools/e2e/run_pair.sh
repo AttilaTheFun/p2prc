@@ -48,8 +48,9 @@ done; log "not connected after 2 minutes (a's dot: $a, b's dot: $b, $1: $(lastof
 # keyboard for 100 points shorter than it is (a race of its own, seen on a Mac
 # VM too, and more often where the simulator is slow): its address label then
 # sits behind the keys and the page's composer under their toolbar. The page is
-# then covered by 230 points, not 330; the keyboard is closed and opened again
-# until it's right, six tries at most.
+# then covered by 230 points, not 330 (measured on the iPhone 18 Pro, iOS 27.2;
+# 280 lies between them, and a phone with a shorter keyboard needs its own); the
+# keyboard is closed and opened again until it's right, six tries at most.
 covered(){ asked=$((asked+1)); c=; cmd $1 "js:'covered $asked '+Math.round(innerHeight-visualViewport.height)"; for i in 1 2 3 4 5 6 7 8; do sleep 1; c=$(lastof $1 '"m":"js covered '"$asked " | sed 's/.* //'); [ -n "$c" ] && break; done; [ "${c:-0}" -ge 280 ]; }
 keyboard(){ local t; for t in 1 2 3 4 5 6; do
   covered $1 && return 0
@@ -71,11 +72,12 @@ rightkeys(){ local l; covered $1 || { log "$1 keyboard gone or laid out wrong as
 pictured=0
 picture(){ local t; for t in 1 2 3; do
   connected $4 || return 1
-  # b's is the composer's, its keyboard up: a reload closes it.
-  [ $1 = a ] || { cmd $1 "js:document.querySelector('textarea').focus()"; sleep 4; keyboard $1; }
+  # b's is the composer's, its keyboard up: a reload closes it. Closed first,
+  # as focus() does nothing to a keyboard that is up already.
+  [ $1 = a ] || { cmd $1 "js:document.querySelector('textarea').blur()"; sleep 2; cmd $1 "js:document.querySelector('textarea').focus()"; sleep 6; keyboard $1; }
   shot $2 "$3"
   if [ $1 != a ] && ! rightkeys $1 "$3"; then
-    if [ $t -lt 3 ]; then cmd $1 "js:document.querySelector('textarea').blur()"; sleep 4; continue; fi
+    [ $t -lt 3 ] && continue
     log "$1 picture kept as it is, its keyboard wrong"
   fi
   presence $1
