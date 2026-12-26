@@ -20,6 +20,7 @@ android_library(
         "@p2prc_maven//:androidx_fragment_fragment",
         "@p2prc_maven//:androidx_lifecycle_lifecycle_common",
         "@p2prc_maven//:androidx_profileinstaller_profileinstaller",
+        "@p2prc_maven//:androidx_webkit_webkit",
         "@p2prc_maven//:com_google_guava_listenablefuture",
         "@p2prc_maven//:org_jetbrains_kotlinx_kotlinx_coroutines_android",
         "@p2prc_maven//:org_jetbrains_kotlinx_kotlinx_coroutines_core",
