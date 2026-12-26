@@ -1071,7 +1071,10 @@ frames are not trickled.
 **25.2 Callee.** On `offer`, the app decides. To accept: set the remote offer;
 put its own microphone (and camera, when it wants to send one) **on the
 offer's transceivers** (§25.3); create an answer that receives audio and video;
-set it locally; gather; send `answer(sdp)`. To decline: send `end`.
+set it locally; gather; send `answer(sdp)`. To decline: send `end`. A callee
+that can neither send nor show video accepts a `video = 1` offer all the same:
+it answers the video line `inactive` (or rejects it, port 0). The caller then
+stops its camera, and the call goes on with audio alone.
 
 **25.3 Transceivers.** Media lines are reused, never multiplied: a side that
 adds a track first looks for a transceiver of that kind whose direction is

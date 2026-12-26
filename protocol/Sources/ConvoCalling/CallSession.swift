@@ -50,9 +50,11 @@ public actor CallSession {
         return try await gathered(offer).sdp
     }
 
-    /// The callee's answer arrived.
+    /// The callee's answer arrived. One that takes no video (§25.2) stops
+    /// our camera: nobody would see it.
     public func accept(answer sdp: String) async throws {
         try await connection.setRemoteDescription(CommunicationSessionDescription(kind: .answer, sdp: sdp))
+        if video, !CallFrame.carriesVideo(sdp: sdp) { await stopVideo() }
         state = .active
         attachRemote()
     }
@@ -82,11 +84,17 @@ public actor CallSession {
     /// the other side to do the same; the next negotiation settles it.
     public func end() async {
         if let s = audioSender { try? await connection.removeTrack(s) }
-        if let s = videoSender { try? await connection.removeTrack(s) }
-        audioTrack?.stop(); videoTrack?.stop()
-        for v in localViews { videoTrack?.remove(renderer: v) }
-        audioSender = nil; videoSender = nil; audioTrack = nil; videoTrack = nil
+        audioTrack?.stop()
+        audioSender = nil; audioTrack = nil
+        await stopVideo()
         state = .ended
+    }
+
+    private func stopVideo() async {
+        if let s = videoSender { try? await connection.removeTrack(s) }
+        videoTrack?.stop()
+        for v in localViews { videoTrack?.remove(renderer: v) }
+        videoSender = nil; videoTrack = nil; video = false
     }
 
     // MARK: controls

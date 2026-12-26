@@ -366,6 +366,14 @@
             if (video) { localVideo.srcObject = entry.localStream; showVideo(true); }
           }
           await entry.pc.setRemoteDescription({ type: isOffer ? "offer" : "answer", sdp });
+          // They take no video: our camera goes off, the call goes on.
+          const camera = isOffer || video ? [] : entry.localStream ? entry.localStream.getVideoTracks() : [];
+          for (const track of camera) {
+            track.stop();
+            entry.localStream.removeTrack(track);
+            for (const sender of entry.pc.getSenders()) if (sender.track === track) entry.pc.removeTrack(sender);
+          }
+          if (camera.length) { localVideo.srcObject = null; showVideo(false); }
           if (!isOffer) return done(requestID, true, "");
           const answer = await entry.pc.createAnswer();
           await entry.pc.setLocalDescription(answer);
