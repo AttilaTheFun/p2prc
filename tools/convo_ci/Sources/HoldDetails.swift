@@ -50,7 +50,7 @@ struct HoldDetails: ParsableCommand {
         let bundle = URL(fileURLWithPath: app, isDirectory: true)
         var failures: [String] = []
         for width in width {
-            let run = try Held(bundle, width: width)
+            let run = try DebugApp(bundle, name: "hold-details-\(width)", environment: ["CONVO_DEBUG_DETAILS": "hold", "CONVO_DEBUG_WIDTH": "\(width)"])
             defer { run.end() }
             // The first 10 seconds with the details open are for opening them.
             Thread.sleep(forTimeInterval: opensAt + 10)
@@ -78,14 +78,14 @@ struct HoldDetails: ParsableCommand {
     }
 }
 
-/// One copy of the app, its details held open in a window `width` points wide.
-private final class Held {
+/// One copy of the app with a made-up contact, its debug hooks told what to do.
+final class DebugApp {
     let process = Process()
     private let log: URL
     private let suite: String
 
-    init(_ bundle: URL, width: Int) throws {
-        suite = "hold-details-\(width)-\(ProcessInfo.processInfo.processIdentifier)"
+    init(_ bundle: URL, name: String, environment: [String: String]) throws {
+        suite = "\(name)-\(ProcessInfo.processInfo.processIdentifier)"
         log = FileManager.default.temporaryDirectory.appendingPathComponent("\(suite).log")
         try Data().write(to: log)
         let output = try FileHandle(forWritingTo: log)
@@ -95,9 +95,9 @@ private final class Held {
         process.arguments = ["-ApplePersistenceIgnoreState", "YES"]
         // No node to reach: nothing listens on port 9.
         process.environment = ProcessInfo.processInfo.environment.merging([
-            "CONVO_DEBUG_PAIRING": "1", "CONVO_DEBUG_CONTACT": "1", "CONVO_DEBUG_DETAILS": "hold", "CONVO_DEBUG_WIDTH": "\(width)",
+            "CONVO_DEBUG_PAIRING": "1", "CONVO_DEBUG_CONTACT": "1",
             "CONVO_DATA_SUITE": suite, "CONVO_SEEDS": "http://127.0.0.1:9",
-        ]) { $1 }
+        ]) { $1 }.merging(environment) { $1 }
         process.standardOutput = output
         process.standardError = output
         try process.run()

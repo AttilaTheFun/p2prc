@@ -73,13 +73,11 @@ public final class Conversation: Identifiable {
     /// False while the stored draft is being read: nothing is saved over it.
     var draftLoaded = true
     public internal(set) var callState: Client.CallState = .none
-    /// Whether the call (ringing, declined, or live) carries video.
+    /// Whether the call (ringing or live) carries video.
     public internal(set) var callVideo = false
     /// What went wrong with the last call, for the chat's footer ("they
     /// couldn't join the call: …", "no answer"); cleared by the next call.
     public internal(set) var callNote = ""
-    /// Bumped by every call placed, so a ring timeout ends only its own call.
-    var callSerial = 0
     /// Always true for a group that came through the handshake.
     public internal(set) var peerVerified = true
     /// The name the peer put in their KeyPackage.
@@ -263,6 +261,8 @@ public final class Client {
         return conversationStore
     }
     @ObservationIgnored private var conversationStore: [Conversation] = []
+    /// Where every contact's call stands; the conversations show it (`run`).
+    private var callBoard = CallBoard()
 
     @ObservationIgnored private var notifying = false
     @ObservationIgnored private var notifyAgain = false
@@ -469,6 +469,7 @@ public final class Client {
     /// Forgets the identity on this device (the phrase is the way back).
     public func resetIdentity() {
         guard let host else { return }
+        for convo in conversations { dropCall(with: convo.contactID) }
         host.saveSecret(key: "identity", value: "")
         host.saveSecret(key: "phrase", value: "")
         host.save(key: "contacts", value: "")
@@ -1540,6 +1541,7 @@ public final class Client {
     private func adopt(_ state: GroupState, peer: KeyPackage) {
         let contactID = peer.body.identityPk.hex
         if let existing = conversation(with: contactID) {
+            dropCall(with: contactID)
             conversationStore.removeAll { $0 === existing }
         }
         let convo = Conversation(contactID: contactID, isLower: selfID < contactID, state: state)
@@ -1799,6 +1801,7 @@ public final class Client {
     /// device. Their copy stays until they do the same.
     public func unpair(_ contactID: String) {
         if let convo = conversation(with: contactID) {
+            dropCall(with: contactID)
             convo.link.down()
             host?.closeConnection(peer: convo.transportID)
             host?.save(key: "group:" + convo.groupID.hex, value: "")
@@ -2207,11 +2210,7 @@ public final class Client {
     /// offering again.
     private func linkDown(_ convo: Conversation) {
         convo.channelOpen = false
-        if convo.callState != .none {
-            convo.callState = .none
-            convo.callVideo = false
-            host?.callEnd(peer: convo.transportID)
-        }
+        run(callBoard.ended(by: convo.contactID))
         convo.link.down()
         touch()
         beginReconnect(convo)
@@ -2272,6 +2271,8 @@ public final class Client {
             status = payload
         case "leaving":
             saveDrafts()
+        case "ring":
+            ringMadeUpCall(during: payload == "during")
         default:
             break
         }
@@ -2397,6 +2398,7 @@ public final class Client {
         convo.draft = old.draft
         convo.unstored = old.unstored
         convo.draftLoaded = old.draftLoaded
+        dropCall(with: old.contactID)
         conversationStore.removeAll { $0 === old }
         conversationStore.append(convo)
         if let at = contacts.firstIndex(where: { $0.id == old.contactID }) { contacts[at].groupID = state.groupID.hex }
@@ -2425,13 +2427,7 @@ public final class Client {
 
     // MARK: - Calls (Part III §25)
 
-    public enum CallState: Equatable {
-        case none
-        case outgoingRinging
-        case incomingRinging(sdp: String)
-        case declined(sdp: String)
-        case active
-    }
+    public typealias CallState = ConvoNet.CallState
 
     public var activeVideoCall: Conversation? {
         conversations.first { $0.callVideo && $0.callState == .active }
@@ -2441,13 +2437,33 @@ public final class Client {
         conversation(with: contactID)?.transportID
     }
 
-    public var activeCallConversation: Conversation? {
-        conversations.first {
-            switch $0.callState {
-            case .none, .declined: return false
-            default: return true
-            }
-        }
+    /// The conversation whose call this side is in, or is placing.
+    public var currentCall: Conversation? { callBoard.current.flatMap { conversation(with: $0) } }
+
+    /// The contact a call is on with, once answered.
+    public var callOn: String? { conversations.first { $0.callState == .active }?.contactID }
+
+    /// An incoming call to show, over whatever is open.
+    public struct IncomingCall {
+        public let conversation: Conversation
+        /// Accepting it ends the call this side is in ("End & Accept").
+        public let endsCurrent: Bool
+    }
+
+    /// The call that rings here. A second caller rings while a call is on;
+    /// a third is shown once the second is settled.
+    public var incomingCall: IncomingCall? {
+        guard let prompt = callBoard.prompt, let convo = conversation(with: prompt.peer) else { return nil }
+        return IncomingCall(conversation: convo, endsCurrent: prompt.endsCurrent)
+    }
+
+    /// The first contact's call, made up: it rings with nobody there, for the
+    /// check that it comes up over whatever is open and for its picture.
+    /// `during` another call, made up too, with no contact.
+    public func ringMadeUpCall(during another: Bool = false) {
+        guard let caller = conversations.first else { return }
+        if another { _ = callBoard.place(to: "made up") }
+        run(callBoard.offered(by: caller.contactID, sdp: ""))
     }
 
     /// How long a call rings before it gives up.
@@ -2457,108 +2473,139 @@ public final class Client {
         host?.sendFrame(peer: convo.transportID, text: Data(frame.wire).base64EncodedString())
     }
 
+    /// After a change of the board: each conversation shows where its call
+    /// stands, then the board's steps are taken, in order.
+    private func run(_ steps: [CallBoard.Step]) {
+        for convo in conversations {
+            let state = callBoard.state(of: convo.contactID)
+            guard state != convo.callState else { continue }
+            if state == .none {
+                // What an answered call said ("audio only") goes with it.
+                if convo.callState == .active || convo.callState == .connecting { convo.callNote = "" }
+                convo.callVideo = false
+            }
+            convo.callState = state
+        }
+        touch()
+        for step in steps {
+            switch step {
+            case .stopMedia(let peer):
+                if let convo = conversation(with: peer) { host?.callEnd(peer: convo.transportID) }
+            case .sendEnd(let peer):
+                if let convo = conversation(with: peer) { sendCall(.end, in: convo) }
+            case .answer(let peer, let sdp, let attempt):
+                if let convo = conversation(with: peer) { applyRemoteCall(sdp: sdp, isOffer: true, attempt: attempt, in: convo) }
+            }
+        }
+    }
+
+    /// The call with a contact who is going, or whose conversation is being
+    /// replaced, ends; before the conversation goes, so they are told.
+    private func dropCall(with contactID: String) { run(callBoard.hangUp(contactID)) }
+
+    /// Media made for a call that ended meanwhile comes down, unless a newer
+    /// call with the same person uses it.
+    private func stopLateMedia(_ convo: Conversation) {
+        if !callBoard.state(of: convo.contactID).holdsLine { host?.callEnd(peer: convo.transportID) }
+    }
+
     public func startCall(in convo: Conversation, video: Bool = false) {
-        guard let host, convo.connected, convo.callState == .none, activeCallConversation == nil else { return }
-        convo.callState = .outgoingRinging
+        guard let host, convo.connected, let attempt = callBoard.place(to: convo.contactID) else { return }
         convo.callVideo = video
         convo.callNote = ""
-        convo.callSerial += 1
-        let serial = convo.callSerial
-        touch()
+        run([])
         // Unanswered, a call ends by itself: ringing forever is worse than
         // a missed call, and an answer that was lost never arrives.
         ConvoServices.request({ [weak self] _, _ in
-            guard let self, convo.callSerial == serial, convo.callState == .outgoingRinging else { return }
-            convo.callNote = "No answer"
+            guard let self, self.callBoard.isCurrent(convo.contactID, attempt: attempt), convo.callState == .outgoingRinging else { return }
             self.hangUp(in: convo)
+            convo.callNote = "No answer"
+            self.touch()
         }, { host.delay(requestID: $0, ms: Self.ringTimeoutMS) })
         ConvoServices.request({ [weak self] ok, sdp in
             guard let self else { return }
+            // Cancelled, or given up for another call, before it was ready.
+            guard self.callBoard.isCurrent(convo.contactID, attempt: attempt) else { return self.stopLateMedia(convo) }
             guard ok, !sdp.isEmpty else {
-                convo.callState = .none
-                convo.callVideo = false
+                self.run(self.callBoard.failed(convo.contactID, attempt: attempt))
                 self.status = video ? "couldn't start the call (camera or microphone?)" : "couldn't start the call (microphone?)"
                 convo.callNote = "Couldn't start the call" + (sdp.isEmpty ? "" : ": " + sdp)
                 self.touch()
                 return
             }
+            // A device that has no video yet (Android) offers audio alone.
+            let video = video && CallFrame.carriesVideo(sdp: sdp)
+            if convo.callVideo, !video { self.audioOnly(convo, "This device has no video calls yet: audio only") }
             self.sendCall(.offer(sdp: sdp, video: video), in: convo)
         }, { host.callStart(requestID: $0, peer: convo.transportID, video: video) })
     }
 
+    /// One side has no video (Android), or the two have no format in common.
+    private static let noVideoBetween = "No video between these two devices: audio only"
+
+    /// A video call that goes on without video, and why, for the footer.
+    private func audioOnly(_ convo: Conversation, _ why: String) {
+        convo.callVideo = false
+        convo.callNote = why
+        touch()
+    }
+
     private func handleCallOffer(_ sdp: String, video: Bool, in convo: Conversation) {
         guard convo.connected else { return }
-        if convo.callState == .active {
-            applyRemoteCall(sdp: sdp, isOffer: true, in: convo)
-            return
-        }
-        convo.callState = .incomingRinging(sdp: sdp)
+        let steps = callBoard.offered(by: convo.contactID, sdp: sdp)
         convo.callVideo = video
         convo.callNote = ""
-        touch()
+        run(steps)
     }
 
-    public func acceptCall(in convo: Conversation) {
-        guard activeCallConversation == nil || activeCallConversation === convo else { return }
-        switch convo.callState {
-        case .incomingRinging(let sdp), .declined(let sdp):
-            applyRemoteCall(sdp: sdp, isOffer: true, in: convo)
-        default:
-            return
-        }
-    }
+    /// Accepts the call that rings, ending the one this side is in, if any.
+    public func acceptCall(in convo: Conversation) { run(callBoard.accept(convo.contactID)) }
 
-    public func declineCall(in convo: Conversation) {
-        guard case .incomingRinging(let sdp) = convo.callState else { return }
-        convo.callState = .declined(sdp: sdp)
-        touch()
-    }
+    public func declineCall(in convo: Conversation) { run(callBoard.decline(convo.contactID)) }
 
     public func hangUp(in convo: Conversation) {
-        guard let host, convo.callState != .none else { return }
+        guard convo.callState != .none else { return }
         status = "hung up"
-        convo.callState = .none
-        convo.callVideo = false
-        touch()
-        host.callEnd(peer: convo.transportID)
-        sendCall(.end, in: convo)
+        run(callBoard.hangUp(convo.contactID))
     }
 
-    private func applyRemoteCall(sdp: String, isOffer: Bool, in convo: Conversation) {
+    private func applyRemoteCall(sdp: String, isOffer: Bool, attempt: Int, in convo: Conversation) {
         guard let host else { return }
+        if !isOffer, convo.callVideo, !CallFrame.carriesVideo(sdp: sdp) { audioOnly(convo, Self.noVideoBetween) }
         ConvoServices.request({ [weak self] ok, answer in
             guard let self else { return }
+            guard self.callBoard.isCurrent(convo.contactID, attempt: attempt) else { return self.stopLateMedia(convo) }
             guard ok else {
-                convo.callState = .none
-                convo.callVideo = false
+                // The other side is still ringing (or waiting on this
+                // answer): it is told, or it waits for ever.
+                self.run(self.callBoard.failed(convo.contactID, attempt: attempt))
                 self.status = "call media failed"
                 convo.callNote = "The call failed" + (answer.isEmpty ? "" : ": " + answer)
                 self.touch()
-                // The other side is still ringing (or waiting on this
-                // answer): tell it, or it waits for ever.
-                self.host?.callEnd(peer: convo.transportID)
-                self.sendCall(.end, in: convo)
                 return
             }
-            if isOffer, !answer.isEmpty { self.sendCall(.answer(sdp: answer), in: convo) }
-            convo.callState = .active
-            self.touch()
+            if isOffer, !answer.isEmpty {
+                if convo.callVideo, !CallFrame.carriesVideo(sdp: answer) { self.audioOnly(convo, Self.noVideoBetween) }
+                self.sendCall(.answer(sdp: answer), in: convo)
+            }
+            _ = self.callBoard.connected(convo.contactID, attempt: attempt)
+            self.run([])
         }, { host.callApplyRemote(requestID: $0, peer: convo.transportID, sdp: sdp, isOffer: isOffer, video: convo.callVideo) })
     }
 
     private func handleCallAnswer(_ sdp: String, in convo: Conversation) {
-        guard convo.callState == .outgoingRinging || convo.callState == .active else { return }
-        applyRemoteCall(sdp: sdp, isOffer: false, in: convo)
+        guard let attempt = callBoard.answered(by: convo.contactID) else { return }
+        run([])
+        applyRemoteCall(sdp: sdp, isOffer: false, attempt: attempt, in: convo)
     }
 
     private func handleCallEnd(in convo: Conversation) {
         guard convo.callState != .none else { return }
+        let placed = convo.callState == .outgoingRinging
         status = "they ended the call"
-        if convo.callState == .outgoingRinging { convo.callNote = "They couldn't join the call" }
-        convo.callState = .none
-        convo.callVideo = false
-        touch()
-        host?.callEnd(peer: convo.transportID)
+        run(callBoard.ended(by: convo.contactID))
+        // Declined, or it failed there: the same frame says both (§25.4).
+        if placed { convo.callNote = "They couldn't take the call"; touch() }
     }
 
     // MARK: - Display helpers

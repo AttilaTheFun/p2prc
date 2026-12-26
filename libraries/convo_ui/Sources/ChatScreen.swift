@@ -29,6 +29,8 @@ public struct ChatScreen: View {
     @State private var compactColumn: NavigationSplitViewColumn = .sidebar
     /// The Mac's window has no room for the details beside a conversation.
     @State private var narrow = false
+    /// The conversation's height, for its video's share of it.
+    @State private var threadHeight: CGFloat = 0
 
     public init() {}
 
@@ -66,7 +68,7 @@ public struct ChatScreen: View {
             get: {
                 if draftActive { return Self.draftID }
                 if selectedContact == Self.draftID { return client.lastPairedContact }
-                return selectedContact ?? client.debugOpenContact ?? client.restoredContact
+                return selectedContact ?? client.currentCall?.contactID ?? client.debugOpenContact ?? client.restoredContact
                     ?? (compact ? nil : client.conversations.first?.contactID)
             },
             set: { picked in
@@ -100,6 +102,14 @@ public struct ChatScreen: View {
             get: { client.detailsRequested && narrow == inSheet && (!inSheet || openContactID != nil) },
             set: { if narrow == inSheet, !inSheet || openContactID != nil { client.setDetails($0) } }
         )
+    }
+
+    /// The details in their pane, or on a phone in SplitView's sheet.
+    private var detailsShown: Bool { details(inSheet: false).wrappedValue }
+
+    /// A sheet is over the split view.
+    private var sheetShown: Bool {
+        settingsVisible || details(inSheet: true).wrappedValue || (compact && detailsShown)
     }
 
     private func compose() {
@@ -161,12 +171,15 @@ public struct ChatScreen: View {
                     }
                 }
         } inspector: {
-            contactDetails(shown: details(inSheet: false).wrappedValue)
+            contactDetails(shown: detailsShown)
+                // A phone's details are a sheet, which covers the rest.
+                .callAlerts(client: client, inFront: compact && detailsShown && !settingsVisible)
         }
         // A sheet of its own rather than SplitView's (`compact`): that one
         // builds the whole split view again as the width crosses the line.
         .sheet(isPresented: details(inSheet: true)) {
             contactDetails(shown: true).frame(width: 340, height: 520)
+                .callAlerts(client: client)
         }
         .onGeometryChange(for: Bool.self) {
             Platform.current == .macOS && $0.size.width < Self.besideDetails
@@ -190,6 +203,16 @@ public struct ChatScreen: View {
         // offers it from its application menu instead.
         .sheet(isPresented: $settingsVisible) {
             SettingsView(client: client, close: { settingsVisible = false })
+                .callAlerts(client: client)
+        }
+        .callAlerts(client: client, inFront: !sheetShown)
+        // A call begins in its own conversation, where its End button is,
+        // whatever was open when it was accepted, and that stays open after.
+        .onChange(of: client.callOn) { contact in
+            guard let contact else { return }
+            settingsVisible = false
+            selection.wrappedValue = contact
+            compactColumn = .detail
         }
     }
 
@@ -255,6 +278,23 @@ public struct ChatScreen: View {
             onTitleTap: { client.toggleDetails() },
             onReact: { item, emoji in client.react(to: item.id, emoji: emoji, in: convo) }
         )
+        // A video call's place, at the top: the messages scroll under it and
+        // the message field stays clear. The page puts the pictures on it.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if client.capabilities.videoInConversation, convo.callVideo, convo.callState.holdsLine {
+                RoundedRectangle(cornerRadius: 14)
+                    .fill(Color.black)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: max(110, min(compact ? 240 : 320, threadHeight * 0.4)))
+                    .accessibilityIdentifier("call-video")
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 6)
+                    // Clear of the bar: Isomer's page puts a top inset at the
+                    // screen's top, under its bar.
+                    .padding(.top, 94)
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { threadHeight = $0 }
         .toolbar {
             // Top right, on a phone only: the call menu. Wider layouts keep
             // the call in the details pane, so the bar's items never shift
@@ -265,7 +305,6 @@ public struct ChatScreen: View {
                 }
             }
         }
-        .callAlerts(client: client, contactID: id)
     }
 
     /// Under the last message: where it stands (§5–§7), as Messages says

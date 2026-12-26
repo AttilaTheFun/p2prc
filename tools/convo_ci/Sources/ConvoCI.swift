@@ -5,6 +5,7 @@
 //   convo_ci team --profiles <file>…     the team, from its signing profiles
 //   convo_ci verify-alphas …             a draft's Alphas checked before they're promoted
 //   convo_ci hold-details --app <app>    the Mac app's details held open: no loop, no crash (HoldDetails.swift)
+//   convo_ci ring-over --app <app>       a call comes up in front of whatever is open (RingOver.swift)
 //
 // The version is tools/ci/version_from_tags.sh's (it picks it from the
 // releases; tools/ci/stamp_apps.sh runs both); stamp-version writes it into
@@ -20,7 +21,7 @@ struct ConvoCI: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "convo_ci",
         abstract: "CI's own steps for Convo.",
-        subcommands: [StampVersion.self, Proof.self, Team.self, VerifyAlphas.self, Replaces.self, HoldDetails.self])
+        subcommands: [StampVersion.self, Proof.self, Team.self, VerifyAlphas.self, Replaces.self, HoldDetails.self, RingOver.self])
 }
 
 struct Failure: Error, CustomStringConvertible {
@@ -195,6 +196,7 @@ struct Proof: ParsableCommand {
                 ("the message after reopening", line("a after reopen:")?.contains("after reopen") == true),
                 ("a relayed link on both ends", ["ice a:", "ice b:"].allSatisfy { line($0)?.contains("connected relay/relay") == true }),
                 ("both pictures of a connected pair", line("pictures of a connected pair:")?.hasSuffix(" 2 of 2") == true),
+                ("the picture of a second call's prompt", line("second call's prompt:")?.hasSuffix(" pictured") == true),
                 ("no trap", line("traps:")?.hasSuffix("traps: 0") == true),
                 ("the run's end", lines.contains { $0.hasSuffix(" done") }),
             ]

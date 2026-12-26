@@ -43,7 +43,10 @@ mac="$(mktemp -d)"
 mac_status=0
 ditto -xk "$(bazel info execution_root)/$(bazel cquery --output=files //applications/p2prc_macos:p2prc_macos 2> /dev/null | grep '\.zip$' | head -1)" "$mac" &&
     limit 300 sudo launchctl asuser "$(id -u)" sudo -u "$(id -un)" "$convo_ci" hold-details --app "$mac/P2PRC.app" || mac_status=1
-[ "$mac_status" -eq 0 ] || step "the Mac app's details failed"
+# A call over whatever is open, and the picture of End & Accept.
+step "the Mac app's incoming call, over everything"
+limit 400 sudo launchctl asuser "$(id -u)" sudo -u "$(id -un)" "$convo_ci" ring-over --app "$mac/P2PRC.app" --picture "$run/macos-incoming-call.png" || mac_status=1
+[ "$mac_status" -eq 0 ] || step "the Mac app's checks failed"
 rm -rf "$mac"
 # Two iPhones, the run's own: the iOS runtime that supports the most device
 # types (a device-specific runtime supports one) and its first iPhone.
@@ -105,6 +108,7 @@ cp tools/e2e/out/pair.log "$run/pair.log" 2> /dev/null || echo "e2e_proof: the r
 # Island and another doesn't.
 [ ! -f tools/e2e/out/web_thread.png ] || cp tools/e2e/out/web_thread.png "$run/ios-web-thread.png"
 [ ! -f tools/e2e/out/web_composer_b.png ] || cp tools/e2e/out/web_composer_b.png "$run/ios-web-composer.png"
+[ ! -f tools/e2e/out/web_call.png ] || cp tools/e2e/out/web_call.png "$run/ios-web-incoming-call.png"
 limit 120 xcrun simctl delete "$a" "$b"
 cat "$run/pair.log"
 version="${PROOF_VERSION:-$(awk '/<key>CFBundleShortVersionString<\/key>/ { found = 1 }
