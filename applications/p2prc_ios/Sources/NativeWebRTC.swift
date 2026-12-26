@@ -74,7 +74,9 @@ actor NativeWebRTC {
     }
 
     private func observe(_ connection: any CommunicationPeerConnection, peer: String) {
-        events[peer] = Task { [onOpen, onFrame, onState] in
+        // The one reader of this connection's events: each goes to a single
+        // reader, so a second would take some of the messages.
+        events[peer] = Task { [weak self, onOpen, onFrame, onState] in
             for await event in connection.events {
                 switch event {
                 case .dataChannelOpened:
@@ -83,6 +85,8 @@ actor NativeWebRTC {
                     if case let .binary(data) = message { onFrame(peer, data.base64EncodedString()) }
                 case let .connectionStateChanged(state):
                     onState(peer, "\(state)")
+                case .trackAdded(.video, _):
+                    await self?.media[peer]?.remoteVideoAdded()
                 default:
                     break
                 }
@@ -181,7 +185,6 @@ actor NativeWebRTC {
         if let existing = media[peer] { return existing }
         guard let connection = connections[peer] else { return nil }
         let fresh = CallSession(connection: connection, devices: try connector.makeMediaDevices())
-        Task { await fresh.watch() }
         media[peer] = fresh
         return fresh
     }

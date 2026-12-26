@@ -224,7 +224,6 @@ final class DemoModel {
     private func makeSession() throws -> CallSession {
         guard let channel else { throw NodeClient.Failure.badResponse }
         let s = CallSession(connection: channel.connection, devices: try WebRTCConnector().makeMediaDevices())
-        Task { await s.watch() }
         session = s
         Task { @MainActor in
             localView = await s.makeLocalVideoView()
