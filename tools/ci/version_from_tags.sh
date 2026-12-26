@@ -5,7 +5,7 @@
 # line (the first Info.plist's CFBundleShortVersionString) and N is
 # - the version of a release already on this commit (a proposal run again
 #   on it), drafts included, known by the commit the release was made at
-#   (its target_commitish: the sha CI's draft_release.sh gives; a release
+#   (its target_commitish: the sha CI's `release draft` gives; a release
 #   made at a branch's name isn't recognized, and gets the next N); else
 # - one past the highest `v<line>.N` among the repository's releases (a
 #   draft has its tag's name before its tag) and tags; else 1.

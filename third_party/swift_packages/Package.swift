@@ -34,7 +34,7 @@ let package = Package(
         // build_tools: CI's shared tools (`sign`, for the Apple and Android
         // apps, and `release`, a draft's files attached), built here and run
         // by the release job.
-        .package(url: "https://github.com/AttilaTheFun/build_tools.git", exact: "0.12.0"),
+        .package(url: "https://github.com/AttilaTheFun/build_tools.git", exact: "0.15.0"),
         // The protocol, its node and clients: this repository's protocol/
         // (its package identity "protocol", from the folder's name).
         .package(path: "../../protocol"),
