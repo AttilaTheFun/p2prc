@@ -415,19 +415,21 @@ private final class RelayLog: @unchecked Sendable {
     let dir = NSTemporaryDirectory() + "convo-wakes-\(UUID().uuidString)"
     let nodeKey = SigningKey.random()
     let current: UInt64
+    // The node checks it against the real clock: long enough for a busy machine.
+    let lifetime: UInt64 = 60_000
     do {
         let f = Fixture(directory: dir, nodeKey: nodeKey)
         f.publishGenesis()
         current = f.node.nowMs()
         let body = WakeRegistration.Body(memberPk: f.keys[1].publicKey, nodePk: f.node.nodePk, groupID: f.genesis.groupID,
-                                         url: "https://relay.example/wake", handle: [7], expires: current + 5)
+                                         url: "https://relay.example/wake", handle: [7], expires: current + lifetime)
         #expect(f.request("POST", NodeAPI.wake(f.genesis.groupID), WakeRegistration.sign(body, with: f.keys[1]).wire).status == 204)
     }
     let again = Fixture(directory: dir, nodeKey: nodeKey)
     #expect(again.node.wakes.count == 1)
-    #expect(again.node.wakes.registrations(groupID: again.genesis.groupID, at: current + 4).count == 1)
-    #expect(again.node.wakes.registrations(groupID: again.genesis.groupID, at: current + 5).isEmpty)
-    #expect(again.node.wakes.expire(now: current + 5) == 1)
+    #expect(again.node.wakes.registrations(groupID: again.genesis.groupID, at: current + lifetime - 1).count == 1)
+    #expect(again.node.wakes.registrations(groupID: again.genesis.groupID, at: current + lifetime).isEmpty)
+    #expect(again.node.wakes.expire(now: current + lifetime) == 1)
     #expect(again.node.wakes.count == 0)
 }
 
