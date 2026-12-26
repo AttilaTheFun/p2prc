@@ -36,8 +36,8 @@
 #   only the top-level outputs (Bazel's default, the files the jobs copy and
 #   run).
 #   The cache the signed builds read is reviewed code's alone: runs on main
-#   and a published release's (the Alphas and the release jobs sign what
-#   they build) use one instance, and every other run (a pull request's, a
+#   and a published release's (the release job signs what
+#   it builds) use one instance, and every other run (a pull request's, a
 #   branch's) another, `-unreviewed`, so a pull request's scripts can't put
 #   a result where a signed build would take it (Visor's catch, 2026-11-23).
 #   A pull request reads and writes its own instance, warm from the pull

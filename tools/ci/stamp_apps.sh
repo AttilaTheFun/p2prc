@@ -11,8 +11,7 @@
 # CI's own tool writes it wherever the apps show it (`convo_ci
 # stamp-version`: both Info.plists, Client.version, Android's version_name
 # and version_code), and the job's commit into the Apple apps' Info.plists
-# (ConvoCommit, which their signatures seal and `convo_ci verify-alphas`
-# reads back). Never committed: each job checks out afresh. The
+# (ConvoCommit, which their signatures seal). Never committed: each job checks out afresh. The
 # Playground's tools/ci/stamp_apps.sh, with convo_ci in place of its
 # stamp.py.
 #
