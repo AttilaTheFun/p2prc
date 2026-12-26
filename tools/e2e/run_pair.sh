@@ -68,46 +68,50 @@ keyboard(){ local t n last right; for t in 1 2 3 4 5 6; do
     right=0; [ "$w" = settled ] && [ "${c:-0}" -gt 100 ] && [ "$c" = "$last" ] && break; last=$c; sleep 1
   done
   log "$1 keyboard laid out wrong or not up (the page covered by ${c:-?} points, ${w:-no answer}): opening it again, try $t"; reopen $1
-done; log "$1 keyboard still laid out wrong"; return 1; }
-# rightkeys who file: the keyboard was right in that picture: still laid out
-# right after it, and with capitals, as over an empty composer. It can show
-# small letters, and suggestions for the message just sent, well after the
-# composer was emptied: it has missed that the text is gone. Waiting isn't
-# known to help, so it's opened again. Letters it can't tell are left alone.
-rightkeys(){ local l; covered $1 || { log "$1 keyboard gone or laid out wrong as its picture was taken (the page covered by ${c:-?} points, ${w:-no answer})"; return 1; }
-  l=$(limit 60 $E/keyletters "$2" 2>/dev/null); [ "$l" = small ] && { log "$1 keyboard shows small letters over an empty composer"; return 1; }
+done; log "$1 keyboard still laid out wrong or not up (the page covered by ${c:-?} points, ${w:-no answer})"; return 1; }
+# letters who file: false if the keyboard in that picture shows small letters.
+# It should show capitals, as the composer is empty. It can show small ones, and
+# suggestions for the message just sent, well after the composer was emptied:
+# it has missed that the text is gone. Waiting isn't known to help, so it's
+# opened again. Letters it can't tell are logged and left alone.
+letters(){ local l; l=$(limit 60 $E/keyletters "$2" 2>/dev/null); [ "$l" = small ] && { log "$1 keyboard shows small letters over an empty composer"; return 1; }
   [ "$l" = capital ] || log "$1 keyboard's letters can't be told (${l:-no answer})"; return 0; }
 # shotstill sim file: a picture of a page that stands still. Safari can draw the
 # page seconds after its numbers are right (until then its title is halfway
-# down, or its top bar or composer missing): so pictures are taken until two in
-# a row show the same, eight at most. Only after keyboard(): while the numbers
-# are still wrong, two pictures can be the same and both wrong.
-shotstill(){ local n l; shot $1 "$2"; for n in 1 2 3 4 5 6 7; do
-  mv "$2" "$2.last" 2>/dev/null; sleep 2; shot $1 "$2"
-  [ -s "$2" ] || { mv "$2.last" "$2" 2>/dev/null; log "${1:0:8} the next picture failed: the one before it kept"; return 0; }
-  l=$(limit 60 $E/keyletters "$2.last" "$2" 2>/dev/null); rm -f "$2.last"
-  [ "$l" = still ] && return 0
-  [ "$l" = moving ] || { log "${1:0:8} can't tell whether the page stands still (${l:-no answer})"; return 0; }
-  log "${1:0:8} page still moving as its picture was taken: taking it again"
-done; log "${1:0:8} page never stood still: its last picture kept"; }
+# down, or its top bar or composer missing): so pictures are taken, 2 seconds or
+# more apart, until two in a row show the same: eight at most, in 6 minutes.
+# False if none did. Only after keyboard(): while the numbers are still wrong,
+# two pictures can be the same and both wrong.
+shotstill(){ local n l end=$((SECONDS+360)); shot $1 "$2"; for n in 1 2 3 4 5 6 7; do
+  [ $SECONDS -lt $end ] || break
+  [ -s "$2" ] && mv "$2" "$2.last"; sleep 2; shot $1 "$2"
+  [ -s "$2" ] || { log "${1:0:8} the next picture failed: taking it again"; continue; }
+  [ -s "$2.last" ] || continue
+  l=$(limit 60 $E/keyletters "$2.last" "$2" 2>/dev/null)
+  [ "$l" = still ] && { rm -f "$2.last"; return 0; }
+  log "${1:0:8} page still moving as its picture was taken (${l:-no answer}): taking it again"
+done; [ -s "$2" ] || mv "$2.last" "$2" 2>/dev/null; rm -f "$2.last"; log "${1:0:8} no two pictures in a row showed the same"; return 1; }
 # picture who sim file last: that side's thread, of a connected pair before
-# and after it; three tries. A keyboard that's wrong costs a try, but not the
-# last one: that picture is kept as it is, and the log says so. "last" is who
-# sent the last message.
+# and after it; "last" is who sent the last message. b's is the composer's, its
+# keyboard up (a reload closes it) and laid out the same before and after the
+# picture. Five tries, then it isn't counted, and the proof fails: the last
+# picture stays, to look at.
+#
+# This makes a wrong picture rare, not impossible: Safari doesn't tell when it
+# has drawn what its numbers say. A person still looks at the proof's pictures.
 pictured=0
-picture(){ local t; for t in 1 2 3; do
+picture(){ local t was; for t in 1 2 3 4 5; do
   connected $4 || return 1
-  # b's is the composer's, its keyboard up: a reload closes it.
-  [ $1 = a ] || { focus $1; keyboard $1; }
-  shotstill $2 "$3"
-  if [ $1 != a ] && ! rightkeys $1 "$3"; then
-    [ $t -lt 3 ] && { reopen $1; continue; }
-    log "$1 picture kept as it is, its keyboard wrong"
+  [ $1 = a ] || { focus $1; keyboard $1 || return 1; was=$c; }
+  shotstill $2 "$3" || continue
+  if [ $1 != a ]; then
+    covered $1 && [ "$c" = "$was" ] || { log "$1 keyboard moved as its picture was taken (the page covered by ${c:-?} points, ${w:-no answer}, not $was): again, try $t"; continue; }
+    letters $1 "$3" || { reopen $1; continue; }
   fi
   presence $1
   [ $dot = online ] && { pictured=$((pictured+1)); return 0; }
   log "$1 lost the connection as its picture was taken: again, try $t"
-done; return 1; }
+done; log "$1 no right picture in $t tries"; return 1; }
 # Onboard after the recovery phrase: the switch, then Continue, retried until
 # the inbox shows (a cold first load can still be drawing when Continue is
 # pressed); a retry is logged with the switch's state.
@@ -121,7 +125,7 @@ create(){ waitfor $1 'Create a new identity' 60; for t in 1 2 3 4; do cmd $1 'te
 inthread(){ for t in 1 2 3; do lastof $1 'text:' | grep -q '^text: peer-' && return 0; log "$1 at the inbox: opening the conversation again"; cmd $1 'row'; waitfor $1 '^text: peer-' 8 && return 0; done; return 1; }
 onboard(){ for t in 1 2 3 4; do if lastof $1 'text:' | grep -q 'Create a new identity'; then log "$1 back at the start (the page reloaded): creating again"; create $1; sleep 2; fi; cmd $1 'toggled'; sleep 2; lastof $1 '"m":"toggled ' | grep -q 'toggled true' || cmd $1 'toggle'; sleep 2; cmd $1 'text:Continue'; waitfor $1 "$2" 20 && return 0; log "$1 onboarding retry $t (switch: $(lastof $1 '"m":"toggled ' | sed 's/.*toggled //'))"; done; return 1; }
 # Tells a keyboard's capitals from small letters, and a page that moves from one that stands still (keyletters.swift);
-# without it the pictures aren't checked for either.
+# without it no picture counts.
 rm -f $E/keyletters; limit 300 xcrun swiftc -O $HERE/keyletters.swift -o $E/keyletters >&2 || echo "run_pair: keyletters.swift didn't build" >&2
 # The built site, by the execution root (CI's Bazel makes no bazel-out link in the checkout).
 W=$(cd "$ROOT" && echo "$(bazel info execution_root 2>/dev/null)/$(bazel cquery --output=files //applications/p2prc_web 2>/dev/null | head -1)")
@@ -157,7 +161,9 @@ for code in 1 2 3; do
   cmd a 'text:Show a Pairing Code'; waitfor a 'Scan the code|have them scan' 30 && break; log "a pairing code retry $code: $(lastof a 'text:' | cut -c1-80)"
 done
 # The invite, asked for again until the page has answered (a slow one takes longer than a moment).
-H=; for try in 1 2 3 4 5 6; do sleep 2; cmd a 'hash'; sleep 3; H=$(lastof a 'hash #c=' | sed 's/.*hash //'); [ -n "$H" ] && break; log "a no invite yet, try $try"; done; log "invite ${H:0:30}"
+H=; for try in 1 2 3 4 5 6; do sleep 2; cmd a 'hash'; sleep 3; H=$(lastof a 'hash #c=' | sed 's/.*hash //'); [ -n "$H" ] && break; log "a no invite yet, try $try"; done
+[ -n "$H" ] || { log "a gave no invite in $try tries"; stopserver; exit 1; }
+log "invite ${H:0:30}"
 openwait $B "http://127.0.0.1:8765/index.html?who=b$R$H" b
 create b; sleep 2; onboard b 'Skip|peer-|Pair|Name'
 waitfor b 'Skip|peer-' 120; cmd b 'text:Skip'
