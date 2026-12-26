@@ -25,24 +25,17 @@ public actor CallSession {
     private var remoteViews: [WebRTCVideoView] = []
     private var remoteVideoTracks: [String: WebRTCMediaTrack] = [:]
     private var attached: Set<String> = []
-    private var watcher: Task<Void, Never>?
 
     public init(connection: any CommunicationPeerConnection, devices: any CommunicationMediaDevices) {
         self.connection = connection
         self.devices = devices
     }
 
-    /// Follows the connection's track events so remote video attaches as
-    /// it arrives. Call once.
-    public func watch() {
-        guard watcher == nil else { return }
-        let events = connection.events
-        watcher = Task { [weak self] in
-            for await event in events {
-                if case .trackAdded(let kind, _) = event, kind == .video { await self?.attachRemote() }
-            }
-        }
-    }
+    /// Remote video arrived: it is attached to the views. Whoever reads the
+    /// connection's events says so (`trackAdded`). The session must not read
+    /// them itself: the stream gives each event to one reader alone, so a
+    /// second one takes messages the app then never sees.
+    public func remoteVideoAdded() { attachRemote() }
 
     // MARK: §25.1 caller
 
