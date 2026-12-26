@@ -18,6 +18,7 @@
     "androidx.profileinstaller:profileinstaller": -708821629,
     "androidx.startup:startup-runtime": -1105025667,
     "androidx.tracing:tracing": -1731260728,
+    "androidx.webkit:webkit": 523247606,
     "com.google.guava:listenablefuture": 50807205,
     "com.google.zxing:core": -1014652644,
     "io.getstream:stream-webrtc-android": -499276301,
@@ -115,6 +116,7 @@
     "androidx.vectordrawable:vectordrawable:aar": -1008638788,
     "androidx.versionedparcelable:versionedparcelable:aar": 488036519,
     "androidx.viewpager:viewpager:aar": 1280324410,
+    "androidx.webkit:webkit:aar": 709456591,
     "com.google.auto.value:auto-value-annotations": 413037104,
     "com.google.guava:listenablefuture": -1728764445,
     "com.google.zxing:core": -1315386353,
@@ -647,6 +649,12 @@
         "jar": "147af4e14a1984010d8f155e5e19d781f03c1d70dfed02a8e0d18428b8fc8682"
       },
       "version": "1.0.0"
+    },
+    "androidx.webkit:webkit:aar": {
+      "shasums": {
+        "jar": "18a0a51ad129e0c8563f031d46c8a7e61169f56ae84e562a0d75686941262111"
+      },
+      "version": "1.12.1"
     },
     "com.google.auto.value:auto-value-annotations": {
       "shasums": {
@@ -1317,6 +1325,11 @@
       "androidx.core:core:aar",
       "androidx.customview:customview:aar"
     ],
+    "androidx.webkit:webkit:aar": [
+      "androidx.annotation:annotation",
+      "androidx.annotation:annotation-experimental:aar",
+      "androidx.core:core:aar"
+    ],
     "io.getstream:stream-webrtc-android:aar": [
       "androidx.annotation:annotation",
       "org.jetbrains.kotlin:kotlin-stdlib"
@@ -1585,6 +1598,7 @@
       "androidx.vectordrawable:vectordrawable:aar",
       "androidx.versionedparcelable:versionedparcelable:aar",
       "androidx.viewpager:viewpager:aar",
+      "androidx.webkit:webkit:aar",
       "com.google.auto.value:auto-value-annotations",
       "com.google.guava:listenablefuture",
       "com.google.zxing:core",
@@ -1688,6 +1702,7 @@
       "androidx.vectordrawable:vectordrawable:aar",
       "androidx.versionedparcelable:versionedparcelable:aar",
       "androidx.viewpager:viewpager:aar",
+      "androidx.webkit:webkit:aar",
       "com.google.auto.value:auto-value-annotations",
       "com.google.guava:listenablefuture",
       "com.google.zxing:core",

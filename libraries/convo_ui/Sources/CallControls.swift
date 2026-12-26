@@ -28,7 +28,7 @@ struct CallButtons: View {
                 round("Join", "phone.fill") { client.acceptCall(in: convo) }
                     .tint(Palette.ok)
             case .outgoingRinging, .incomingRinging, .active:
-                round("End", "phone.down.fill", role: .destructive) { client.hangUp(in: convo) }
+                round("End", "phone.down", role: .destructive) { client.hangUp(in: convo) }
                     .tint(Palette.danger)
             }
         }
@@ -64,8 +64,12 @@ struct CallMenu: View {
             Button("Join Call", systemImage: "phone.fill") { client.acceptCall(in: convo) }
                 .tint(Palette.ok)
         case .outgoingRinging, .incomingRinging, .active:
-            Button("End Call", systemImage: "phone.down.fill", role: .destructive) { client.hangUp(in: convo) }
-                .tint(Palette.danger)
+            // Red by its label's own colour: a bar on the web and Android takes
+            // that, not a tint. Not phone.down.fill, which Isomer draws only
+            // in part (isomer#742).
+            Button(role: .destructive) { client.hangUp(in: convo) } label: {
+                Label("End Call", systemImage: "phone.down").foregroundStyle(Palette.danger)
+            }
         }
     }
 }
