@@ -47,9 +47,10 @@ Before that the proof's run holds the Mac app's details open, a
 minute each at the default window's width, at 800 points and at the narrowest
 (`convo_ci hold-details`): it must stay up and settle.
 
-CI is `.github/workflows/pr.yml`, `main.yml` and `release.yml` (each one's
-header says what it runs) and `pages.yml` (a published release's web client to
-p2prc.org). Its scripts are in `tools/ci`, its Swift tool in
+CI is two jobs, each in one container: `.github/workflows/pr.yml` and
+`release.yml` (each one's header says what it runs). Nothing runs after a
+merge. `release.yml` also deploys a published release's web client to
+p2prc.org (`kind: pages`). Its scripts are in `tools/ci`, its Swift tool in
 `tools/convo_ci`; signing is build_tools' `sign`, with the `release`
 environment's keys. One build a platform, signed once: an Alpha while its
 release isn't published, Production once it is, so publishing changes no file. Drafts are CI's: no agent publishes one or makes a tag.

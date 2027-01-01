@@ -1,6 +1,6 @@
 # p2prc.org
 
-`tools/ci/package_web.sh` lays the site out, and `pages.yml` deploys it when a release is published:
+`tools/ci/package_web.sh` lays the site out, and `release.yml` (`kind: pages`) deploys it when a release is published:
 
 - `/`: the splash page (`site/`), plain HTML and CSS.
 - `/app/`: the web client (`applications/p2prc_web`). Through 0.5 it was at `/`.
