@@ -1,35 +1,46 @@
-# P2PRC's release job (Logan, 2026-12-12: one pre-merge, one post-merge and one release job per repository),
-# dispatched by hand on main, on Nimbus' `ci` runner. It proposes a draft release with one build a platform, signed
+# P2PRC's release job (the owner, 2026-12-30: two jobs per repository, `pr` and `release`, each in one Nimbus
+# container), dispatched by hand on main, on Nimbus' `ci` runner. Nothing runs after a merge: what a release needs
+# is built here, and this job writes main's partition of Nimbus' Bazel cache. It proposes a draft release with one build a platform, signed
 # once (the owner, 2026-12-25): Applications calls a draft's or a pre-release's an Alpha and a published release's
-# Production, so publishing changes no file and runs no job:
+# Production, so publishing changes no file:
 # - `kind: release`: every platform built and the protocol's tests, then the proof (two iOS simulators in a macOS
 #   VM leased from this job: tools/ci/proof_on_vm.sh), then the builds, signed, and a draft proposed for release;
-# - `kind: prerelease`: the builds, signed, and a draft prerelease (no checks, no proof).
-# On another branch, either is a trial: everything but the keys, the signing and the draft.
+# - `kind: prerelease`: the builds, signed, and a draft prerelease (no checks, no proof);
+# - `kind: pages`: a published release's web client deployed to https://p2prc.org (GitHub Pages), nothing built. It
+#   runs by itself when a release is published, or by hand on main for any published one (`tag`, empty for the latest).
+# On another branch, a release or a prerelease is a trial: everything but the keys, the signing and the draft.
 # The version is MAJOR.MINOR.N from the repository's releases (tools/ci/version_from_tags.sh), on the committed line
 # (tools/ci/check_version_line.sh). The builds:
 # - the iPhone's .ipa (development-signed, naming the devices it installs on) and the Mac's .zip (Developer ID,
 #   notarized) with its .dmg;
 # - Android's .apk;
-# - the web client's .zip, which pages.yml deploys to p2prc.org once the release is published.
+# - the web client's .zip, which `kind: pages` deploys to p2prc.org once the release is published.
 # Each is named by build_tools' `sign` (`P2PRC-<version>-<platform>.<ext>`) with its builds.json line, beside
 # SHA256SUMS and, for a release, proof.zip. Drafts are CI's: no agent publishes one or makes a tag, and Reviews'
 # Release refuses a draft with any asset not uploaded by this job.
 # The keys come from Nimbus' secret service by the job's OIDC token, to this job alone (CI grants on this file, job
 # `release`, ref main, event workflow_dispatch), in a tmpfs folder gone with the step. The distribution's settings are
 # identifiers, written here (as shireworks' App/BUILD.bazel names the shared ones).
+# Pages needs these settings: its source is "GitHub Actions" and its custom domain p2prc.org, and the github-pages
+# environment lets `v*` tags deploy beside `main` (a published release's run is on its tag).
 name: release
 on:
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       kind:
-        description: "release (checks, the proof, then a draft proposed for release) or prerelease (a draft prerelease)"
+        description: "release (checks, the proof, then a draft proposed for release), prerelease (a draft prerelease) or pages (a published release's site)"
         type: choice
-        options: [release, prerelease]
+        options: [release, prerelease, pages]
         default: release
-# Never cancelled: a draft is never cut off halfway.
+      tag:
+        description: "pages: the published release's tag (empty for the latest)"
+        type: string
+        default: ""
+# Never cancelled: a draft is never cut off halfway. Pages has a group of its own, so it doesn't wait for a release.
 concurrency:
-  group: release
+  group: ${{ (github.event_name == 'release' || inputs.kind == 'pages') && 'pages' || 'release' }}
   cancel-in-progress: false
 permissions:
   contents: read
@@ -38,7 +49,7 @@ defaults:
     shell: bash --noprofile --norc -eo pipefail {0}
 env:
   CI_NIMBUS: "1"
-  KIND: ${{ inputs.kind }}
+  KIND: ${{ github.event_name == 'release' && 'pages' || inputs.kind }}
   # What the release builds (flags as --name=value): the iPhone and iPad app (a device build, signed ad hoc with a
   # placeholder profile by --config=ci_device, which `sign apple` signs again with the bundle id's own) and the Mac
   # app; Android's APK; the web client (tools/ci/package_web.sh).
@@ -66,15 +77,67 @@ env:
   P2PRC_SHARED_SERVICE: com.LoganShire.github
 jobs:
   release:
+    # A published prerelease leaves the site alone, and pages by hand runs on main alone.
+    if: >-
+      (github.event_name == 'release' && !github.event.release.prerelease) ||
+      (github.event_name == 'workflow_dispatch' && (inputs.kind != 'pages' || github.ref == 'refs/heads/main'))
     runs-on: [self-hosted, ci]
     timeout-minutes: 300
+    # For pages alone: a release's job has no environment.
+    environment: ${{ (github.event_name == 'release' || inputs.kind == 'pages') && 'github-pages' || '' }}
     permissions:
       # The draft release, and the version counted from the releases' drafts.
       contents: write
-      # Nimbus' cache write (main's partition) and the keys, asked with the job's OIDC token.
+      # Nimbus' cache write (main's partition), the keys and the Pages deployment, asked with the job's OIDC token.
       id-token: write
+      pages: write
     steps:
+      # ---- kind: pages: a published release's site, and nothing else ----
+      # Its P2PRC-<version>-web.zip (tools/ci/package_web.sh, attached by this job to the draft), checked against the
+      # release's SHA256SUMS, with a CNAME file naming the domain, as the plain tar deploy-pages takes.
+      - name: The published release's site
+        if: env.KIND == 'pages'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          cd "$RUNNER_TEMP"
+          [ -n "$TAG" ] || TAG="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::not a release's tag"; exit 1; }
+          [ "$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')" = false ] ||
+            { echo "::error::$TAG is not a published release"; exit 1; }
+          zip="P2PRC-${TAG#v}-web.zip"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "$zip" -p SHA256SUMS
+          awk -v zip="$zip" '$2 == zip && NF == 2' SHA256SUMS | sha256sum -c --strict -
+          unzip -q "$zip" -d site
+          test -f site/index.html
+          test -f site/app/index.html
+          echo p2prc.org > site/CNAME
+          tar -cf artifact.tar -C site .
+          echo "Deploying $zip to p2prc.org"
+      - uses: actions/upload-artifact@v4
+        if: env.KIND == 'pages'
+        with:
+          name: github-pages
+          path: ${{ runner.temp }}/artifact.tar
+          retention-days: 1
+          if-no-files-found: error
+      # GitHub may not list the site just uploaded for a second or so, and deploy-pages asks only once: tried again.
+      - name: The site deployed
+        id: deployment
+        if: env.KIND == 'pages'
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - name: A moment, for GitHub to list the uploaded site
+        if: env.KIND == 'pages' && steps.deployment.outcome == 'failure'
+        run: sleep 30
+      - name: The site deployed, tried again
+        if: env.KIND == 'pages' && steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+
+      # ---- kind: release and prerelease, from here on ----
       - uses: actions/checkout@v5
+        if: env.KIND != 'pages'
         with:
           # The draft's changes since the previous release.
           fetch-depth: 0
@@ -83,6 +146,7 @@ jobs:
       # First, so a run that can't be released ends here: the version (the same again for the same commit), and the
       # owner's line rule, no proposal on a line that already has a published release.
       - name: The version
+        if: env.KIND != 'pages'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -95,9 +159,10 @@ jobs:
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "version: $version"
       - name: The job's tools
+        if: env.KIND != 'pages'
         run: tools/ci/job_tools.sh
       - name: Nimbus' cache, written by this job (main's partition)
-        if: github.ref == 'refs/heads/main'
+        if: env.KIND != 'pages' && github.ref == 'refs/heads/main'
         run: /opt/nimbus/bin/nimbus job cache-write --wait-for-job 600
 
       # ---- kind: release: the checks and the proof ----
@@ -141,12 +206,14 @@ jobs:
       # The version and the commit stamped into the checkout before the builds (tools/ci/stamp_apps.sh), never
       # committed.
       - name: The version, stamped
+        if: env.KIND != 'pages'
         env:
           ISOMER_PLATFORMS: web android
         run: |
           tools/ci/ci_bazel.sh setup
           tools/ci/stamp_apps.sh "$VERSION"
       - name: The Apple apps (on Linux, rules_applecross)
+        if: env.KIND != 'pages'
         env:
           ISOMER_PLATFORMS: apple
           # Where Shireworks Kit files the app's crash and bug reports: this repository.
@@ -156,6 +223,7 @@ jobs:
           tools/ci/container_build.sh package .ci/packages --repo_env=P2PRC_SHIREWORKS_REPOSITORY $PUBLISHED_APPLE
           tools/ci/check_mac_icons.sh .ci/packages
       - name: Android's and the web client
+        if: env.KIND != 'pages'
         env:
           ISOMER_PLATFORMS: web android
         run: |
@@ -166,6 +234,7 @@ jobs:
       # build_tools' `sign` and what it runs, its `release` (//tools/ci_tools), and convo_ci, built in a step with no
       # key in its environment (Bazel's server and build events see its client's environment), their paths handed on.
       - name: The signing tools
+        if: env.KIND != 'pages'
         run: |
           bazel build //tools/ci_tools:all //tools/convo_ci
           base="$(bazel info output_base)" root="$(bazel info execution_root)"
@@ -186,7 +255,7 @@ jobs:
       # naming the devices it installs on. Android's APK signed with its release key, its certificate
       # pinned. Each named by build_tools with its builds.json line.
       - name: Signed
-        if: github.ref == 'refs/heads/main'
+        if: env.KIND != 'pages' && github.ref == 'refs/heads/main'
         run: |
           keys="$(/opt/nimbus/bin/nimbus job secrets-fetch apple-developer-id-p12 apple-notary-key apple-notary-key-id \
             apple-notary-issuer apple-development-p12 "$APPLE_PROFILES_SECRET" \
@@ -225,17 +294,17 @@ jobs:
       # What each build replaces, on its builds.json line, so Shireworks' Applications offers P2PRC to whoever has
       # Convo installed (after signing, which writes the lines).
       - name: What the builds replace
-        if: github.ref == 'refs/heads/main'
+        if: env.KIND != 'pages' && github.ref == 'refs/heads/main'
         run: '"$CONVO_CI" replaces --builds "$RUNNER_TEMP/assets/builds.json" $REPLACES'
       - name: The checksums
-        if: github.ref == 'refs/heads/main'
+        if: env.KIND != 'pages' && github.ref == 'refs/heads/main'
         run: tools/ci/checksums.sh "$RUNNER_TEMP/assets"
       # A pre-release until what it holds, downloaded again, is what this job made, every file and no other: an
       # unfinished draft can't be published as the latest. The line is checked again: a release may have been published
       # while this ran. (build_tools' `release check` knows one bundle id a release, and Android's here differs from
       # Apple's in its case.)
       - name: The draft, complete
-        if: github.ref == 'refs/heads/main'
+        if: env.KIND != 'pages' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

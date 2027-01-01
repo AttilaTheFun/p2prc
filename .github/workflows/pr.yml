@@ -1,9 +1,9 @@
-# P2PRC's pre-merge job (Logan, 2026-12-12: one pre-merge, one post-merge and one release job per repository, each
-# doing every platform in one runner; "fewer bigger jobs"). One job, `pr`, the required check, for every pull
+# P2PRC's pre-merge job (the owner, 2026-12-30: two jobs per repository, `pr` and `release`, each doing every
+# platform in one Nimbus container). One job, `pr`, the required check, for every pull
 # request from a branch of this repository, on Nimbus' `ci` runner: the web client and Android, then the iPhone and
 # Mac apps on Linux (rules_applecross: Xcode 27.2's SDK and its ported tools from Nimbus' files) with CI's tools, then
-# the protocol's tests. Its Bazel cache is read and written: pull requests' own partition, which reads main's and
-# which main and releases never read (Nimbus' ci.cacheWrite, #430).
+# the protocol's tests. Its Bazel cache is read and written: pull requests' own partition, which reads main's (a
+# release's job writes it: release.yml) and which releases never read (Nimbus' ci.cacheWrite, #430).
 # A fork's pull request has no CI: no job runs on GitHub's runners and no Nimbus runner takes a fork's. GitHub counts
 # its skipped `pr` as passed, so nobody merges one directly: a branch of this repository carries it, and that
 # branch's `pr` must be green.

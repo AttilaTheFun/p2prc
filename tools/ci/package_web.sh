@@ -1,8 +1,8 @@
 #!/bin/bash
 # The website a release carries, as <out>.zip: the splash page (site/) at the
 # top, and P2PRC's web client (//applications/p2prc_web), built with the given
-# flags, in app/. pages.yml deploys it to p2prc.org when the release is
-# published. The client's data belongs to the site, not to its address
+# flags, in app/. release.yml (`kind: pages`) deploys it to p2prc.org when the
+# release is published. The client's data belongs to the site, not to its address
 # (docs/website.md).
 #
 #   tools/ci/package_web.sh <out.zip> [<bazel flags>…]
